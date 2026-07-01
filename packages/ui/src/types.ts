@@ -22,6 +22,30 @@ export interface RouterConfig {
     custom?: any;
 }
 
+export interface SmartRouterPolicy {
+  models?: {
+    premium?: string;
+    execution?: string;
+    cheap?: string;
+  };
+  stages?: Record<string, string>;
+  risk?: Record<string, string>;
+  escalation?: {
+    retryThreshold?: number;
+    sameErrorThreshold?: number;
+    highRiskTo?: string;
+    sameErrorTo?: string;
+    retryEscalation?: string[];
+  };
+  [key: string]: any;
+}
+
+export interface SmartRouterConfig {
+  enabled?: boolean;
+  defaultPolicy?: string;
+  policies?: Record<string, SmartRouterPolicy>;
+}
+
 export interface Transformer {
     name?: string;
     path: string;
@@ -54,6 +78,7 @@ export interface Config {
   Router: RouterConfig;
   transformers: Transformer[];
   StatusLine?: StatusLineConfig;
+  SmartRouter?: SmartRouterConfig;
   forceUseImageAgent?: boolean;
   // Top-level settings
   LOG: boolean;

@@ -19,8 +19,23 @@
 
 ![](blog/images/claude-code.png)
 
+## Smart Router Direction
+
+This repository is evolving Claude Code Router into a **Smart Router**: an API-server-side orchestration layer for coding agents. Instead of requiring the client to decide which model should handle each turn, the router analyzes each request on the server and selects the most appropriate configured model.
+
+The goal is to route coding-agent work by need:
+
+- Planning, design, review, and high-risk changes use a stronger premium model.
+- Normal implementation uses an execution model.
+- Verification, tests, and simple fixes can use a cheaper model.
+- Repeated failures or the same recurring error escalate automatically.
+- Explicit `provider,model` requests still bypass smart routing.
+
+This work is built on top of [Claude Code Router](https://github.com/musistudio/claude-code-router). CCR provides the local API server, provider forwarding, request/response transformers, streaming compatibility, fallback support, CLI, and UI foundation. The Smart Router adds a session-aware orchestration layer before CCR forwards the request to the selected provider.
+
 ## ✨ Features
 
+- **Smart Routing**: Route each coding-agent turn based on workflow stage, risk, retries, and session history.
 - **Model Routing**: Route requests to different models based on your needs (e.g., background tasks, thinking, long context).
 - **Multi-Provider Support**: Supports various model providers like OpenRouter, DeepSeek, Ollama, Gemini, Volcengine, and SiliconFlow.
 - **Request/Response Transformation**: Customize requests and responses for different providers using transformers.
@@ -63,6 +78,7 @@ The `config.json` file has several key sections:
 
 - **`Providers`**: Used to configure different model providers.
 - **`Router`**: Used to set up routing rules. `default` specifies the default model, which will be used for all requests if no other route is configured.
+- **`SmartRouter`**: Used to configure server-side smart routing policies and model tiers.
 - **`API_TIMEOUT_MS`**: Specifies the timeout for API calls in milliseconds.
 
 #### Environment Variable Interpolation
@@ -453,6 +469,94 @@ The `Router` object defines which model to use for different scenarios:
 `/model provider_name,model_name`
 Example: `/model openrouter,anthropic/claude-3.5-sonnet`
 
+#### Smart Router
+
+Smart Router is enabled by setting the default route to a virtual model name such as `smart-coding-balanced` and configuring the `SmartRouter` block. The virtual model is resolved on the API server into a concrete `provider,model` route before CCR forwards the request.
+
+Example:
+
+```json
+{
+  "Router": {
+    "default": "smart-coding-balanced"
+  },
+  "SmartRouter": {
+    "enabled": true,
+    "defaultPolicy": "balanced",
+    "policies": {
+      "balanced": {
+        "models": {
+          "premium": "gemini,gemini-3.5-flash",
+          "execution": "openai,gpt-4.1",
+          "cheap": "openai,gpt-4.1-mini"
+        }
+      }
+    }
+  }
+}
+```
+
+The built-in policy behavior is:
+
+- `intent`, `plan`, and `review` route to the `premium` model.
+- `implement` routes to the `execution` model.
+- `verify` and first-pass `fix` route to the `cheap` model.
+- High-risk work, such as auth, security, payment, database migration, infrastructure, or production changes, escalates to `premium`.
+- Repeated retries or the same recurring error escalate from cheaper models to stronger models.
+
+Policies can override stage mapping, risk mapping, and escalation thresholds:
+
+```json
+{
+  "SmartRouter": {
+    "policies": {
+      "balanced": {
+        "models": {
+          "premium": "gemini,gemini-3.5-flash",
+          "execution": "openai,gpt-4.1",
+          "cheap": "openai,gpt-4.1-mini"
+        },
+        "stages": {
+          "plan": "premium",
+          "implement": "execution",
+          "verify": "cheap",
+          "fix": "cheap",
+          "review": "premium"
+        },
+        "escalation": {
+          "retryThreshold": 2,
+          "sameErrorThreshold": 2,
+          "highRiskTo": "premium"
+        }
+      }
+    }
+  }
+}
+```
+
+Smart routing is session-aware. CCR uses request metadata and headers such as `metadata.user_id`, `x-session-id`, or `x-ccr-session-id` to track stage transitions, retry counts, repeated errors, and recent model choices.
+
+Smart routing decisions are logged and exposed through local observability endpoints:
+
+```text
+GET /api/smart-routing/decisions
+GET /api/smart-routing/decisions?sessionId=<session-id>
+GET /api/smart-routing/sessions
+GET /api/smart-routing/sessions/<session-id>
+```
+
+Fallback remains compatible with CCR's existing fallback mechanism. Smart routing exposes stage-specific scenario keys, with generic `smart` fallback as a catch-all:
+
+```json
+{
+  "fallback": {
+    "smartFix": ["openai,gpt-4.1"],
+    "smart": ["gemini,gemini-3.5-flash"],
+    "default": ["openai,gpt-4.1-mini"]
+  }
+}
+```
+
 #### Custom Router
 
 For more advanced routing logic, you can specify a custom router script via the `CUSTOM_ROUTER_PATH` in your `config.json`. This allows you to implement complex routing rules beyond the default scenarios.
@@ -577,6 +681,14 @@ This setup allows for interesting automations, like running tasks during off-pea
 - [Project Motivation and How It Works](blog/en/project-motivation-and-how-it-works.md)
 - [Maybe We Can Do More with the Router](blog/en/maybe-we-can-do-more-with-the-route.md)
 - [GLM-4.6 Supports Reasoning and Interleaved Thinking](blog/en/glm-4.6-supports-reasoning.md)
+
+## Credits And License
+
+This project is based on [Claude Code Router](https://github.com/musistudio/claude-code-router) by musistudio. The Smart Router work extends CCR's existing local API server and provider-routing foundation with server-side orchestration for coding-agent workflows.
+
+Credit goes to the original CCR project for the core architecture, CLI, UI, provider abstraction, transformers, streaming behavior, and fallback mechanism. The Smart Router additions are intended to preserve CCR compatibility while adding request analysis, session state, risk detection, configurable policies, escalation, observability, and smart-routing UI/CLI configuration.
+
+The project remains distributed under the MIT License. See [LICENSE](LICENSE) for the full license text and attribution notice.
 
 ## ❤️ Support & Sponsoring
 

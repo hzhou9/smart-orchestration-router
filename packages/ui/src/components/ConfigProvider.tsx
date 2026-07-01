@@ -106,6 +106,11 @@ export function ConfigProvider({ children }: ConfigProviderProps) {
             webSearch: '',
             image: ''
           },
+          SmartRouter: data.SmartRouter && typeof data.SmartRouter === 'object' ? data.SmartRouter : {
+            enabled: false,
+            defaultPolicy: 'balanced',
+            policies: {}
+          },
           CUSTOM_ROUTER_PATH: typeof data.CUSTOM_ROUTER_PATH === 'string' ? data.CUSTOM_ROUTER_PATH : ''
         };
         
@@ -136,6 +141,11 @@ export function ConfigProvider({ children }: ConfigProviderProps) {
               longContextThreshold: 60000,
               webSearch: '',
               image: ''
+            },
+            SmartRouter: {
+              enabled: false,
+              defaultPolicy: 'balanced',
+              policies: {}
             },
             CUSTOM_ROUTER_PATH: ''
           });

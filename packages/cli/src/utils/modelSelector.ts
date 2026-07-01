@@ -36,9 +36,25 @@ interface RouterConfig {
   [key: string]: string | number | undefined;
 }
 
+interface SmartRouterPolicy {
+  models?: {
+    premium?: string;
+    execution?: string;
+    cheap?: string;
+  };
+  [key: string]: any;
+}
+
+interface SmartRouterConfig {
+  enabled?: boolean;
+  defaultPolicy?: string;
+  policies?: Record<string, SmartRouterPolicy>;
+}
+
 interface Config {
   Providers: Provider[];
   Router: RouterConfig;
+  SmartRouter?: SmartRouterConfig;
   [key: string]: any;
 }
 
@@ -145,6 +161,21 @@ function displayCurrentConfig(config: Config): void {
     console.log(`${BOLDCYAN}Image Model:${RESET}`);
     console.log(`  ${formatModel(config.Router.image)}\n`);
   }
+
+  const smartRouter = config.SmartRouter;
+  if (smartRouter?.enabled || smartRouter?.policies) {
+    const policyName = smartRouter.defaultPolicy || 'balanced';
+    const policy = smartRouter.policies?.[policyName];
+    console.log(`${BOLDCYAN}Smart Routing:${RESET}`);
+    console.log(`  ${YELLOW}${smartRouter.enabled ? 'enabled' : 'disabled'}${RESET} | policy: ${policyName}`);
+    console.log(`  ${DIM}- default: ${config.Router.default || 'Not configured'}${RESET}`);
+    if (policy?.models) {
+      console.log(`  ${DIM}- premium: ${policy.models.premium || 'Not configured'}${RESET}`);
+      console.log(`  ${DIM}- execution: ${policy.models.execution || 'Not configured'}${RESET}`);
+      console.log(`  ${DIM}- cheap: ${policy.models.cheap || 'Not configured'}${RESET}`);
+    }
+    console.log("");
+  }
   
   console.log(`\n${BOLDCYAN}═══════════════════════════════════════════════${RESET}`);
   console.log(`${BOLDCYAN}           Add/Update Model${RESET}`);
@@ -161,9 +192,65 @@ async function selectModelType() {
       { name: 'Long Context Model', value: 'longContext' },
       { name: 'Web Search Model', value: 'webSearch' },
       { name: 'Image Model', value: 'image' },
+      { name: 'Smart Routing Default', value: 'smartDefault' },
+      { name: 'Smart Premium Model', value: 'smartPremium' },
+      { name: 'Smart Execution Model', value: 'smartExecution' },
+      { name: 'Smart Cheap Model', value: 'smartCheap' },
       { name: `${BOLDGREEN}+ Add New Model${RESET}`, value: 'addModel' }
     ]
   });
+}
+
+function ensureSmartRouter(config: Config): { smartRouter: SmartRouterConfig; policyName: string; policy: SmartRouterPolicy } {
+  const smartRouter = config.SmartRouter || {};
+  const policyName = smartRouter.defaultPolicy || 'balanced';
+  const policies = smartRouter.policies || {};
+  const policy = policies[policyName] || {};
+  config.SmartRouter = {
+    ...smartRouter,
+    enabled: smartRouter.enabled ?? true,
+    defaultPolicy: policyName,
+    policies: {
+      ...policies,
+      [policyName]: {
+        ...policy,
+        models: policy.models || {}
+      }
+    }
+  };
+  return {
+    smartRouter: config.SmartRouter,
+    policyName,
+    policy: config.SmartRouter.policies![policyName]
+  };
+}
+
+async function configureSmartDefault(config: Config): Promise<void> {
+  const currentPolicy = config.SmartRouter?.defaultPolicy || 'balanced';
+  const policyName = await input({
+    message: `\n${BOLDYELLOW}Smart routing policy name:${RESET}`,
+    default: currentPolicy,
+    validate: (value: string) => value.trim() !== '' || 'Policy name cannot be empty'
+  });
+  const smartRouter = config.SmartRouter || {};
+  const policies = smartRouter.policies || {};
+  config.SmartRouter = {
+    ...smartRouter,
+    enabled: true,
+    defaultPolicy: policyName,
+    policies: {
+      ...policies,
+      [policyName]: policies[policyName] || { models: {} }
+    }
+  };
+  config.Router.default = `smart-coding-${policyName}`;
+}
+
+function smartTierFromAction(action: string): 'premium' | 'execution' | 'cheap' | null {
+  if (action === 'smartPremium') return 'premium';
+  if (action === 'smartExecution') return 'execution';
+  if (action === 'smartCheap') return 'cheap';
+  return null;
 }
 
 async function selectModel(config: Config, modelType: string) {
@@ -446,9 +533,23 @@ export async function runModelSelector(): Promise<void> {
         saveConfig(config);
         console.log(`${GREEN}✓ ${result.modelType} set to ${result.providerName},${result.modelName}${RESET}`);
       }
+    } else if (action === 'smartDefault') {
+      await configureSmartDefault(config);
+      saveConfig(config);
+      console.log(`${GREEN}✓ Smart routing enabled with default ${config.Router.default}${RESET}`);
     } else {
+      const smartTier = smartTierFromAction(action);
       const selectedModel = await selectModel(config, action) as string;
-      config.Router[action] = selectedModel;
+      if (smartTier) {
+        const { policyName, policy } = ensureSmartRouter(config);
+        policy.models = {
+          ...(policy.models || {}),
+          [smartTier]: selectedModel
+        };
+        config.Router.default = `smart-coding-${policyName}`;
+      } else {
+        config.Router[action] = selectedModel;
+      }
       saveConfig(config);
       
       console.log(`${GREEN}✓ ${action} model updated to: ${selectedModel}${RESET}`);

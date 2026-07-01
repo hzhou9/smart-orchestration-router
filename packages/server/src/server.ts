@@ -28,6 +28,7 @@ import AdmZip from "adm-zip";
 export const createServer = async (config: any): Promise<any> => {
   const server = new Server(config);
   const app = server.app;
+  const smartRoutingDecisionHistory = (server as any).smartRoutingDecisionHistory;
 
   app.register(fastifyMultipart, {
     limits: {
@@ -97,6 +98,29 @@ export const createServer = async (config: any): Promise<any> => {
       })
     );
     return { transformers: transformerList };
+  });
+
+  app.get("/api/smart-routing/decisions", async (req: any) => {
+    const query = req.query as any;
+    const limit = query?.limit ? parseInt(query.limit, 10) : undefined;
+    const sessionId = typeof query?.sessionId === "string" ? query.sessionId : undefined;
+    return {
+      decisions: smartRoutingDecisionHistory.list({ sessionId, limit }),
+    };
+  });
+
+  app.get("/api/smart-routing/sessions", async () => {
+    return {
+      sessions: smartRoutingDecisionHistory.sessions(),
+    };
+  });
+
+  app.get("/api/smart-routing/sessions/:sessionId", async (req: any) => {
+    const sessionId = req.params.sessionId;
+    return {
+      sessionId,
+      decisions: smartRoutingDecisionHistory.list({ sessionId, limit: 200 }),
+    };
   });
 
   // Add endpoint to save config.json with access control

@@ -7,6 +7,7 @@ import { CLAUDE_PROJECTS_DIR, HOME_DIR } from "@CCR/shared";
 import { LRUCache } from "lru-cache";
 import { ConfigService } from "../services/config";
 import { TokenizerService } from "../services/tokenizer";
+import { routeSmartRequest } from "../smart-routing";
 
 // Types from @anthropic-ai/sdk
 interface Tool {
@@ -205,7 +206,19 @@ export interface RouterContext {
   event?: any;
 }
 
-export type RouterScenarioType = 'default' | 'background' | 'think' | 'longContext' | 'webSearch';
+export type RouterScenarioType =
+  | 'default'
+  | 'background'
+  | 'think'
+  | 'longContext'
+  | 'webSearch'
+  | 'smart'
+  | 'smartIntent'
+  | 'smartPlan'
+  | 'smartImplement'
+  | 'smartVerify'
+  | 'smartFix'
+  | 'smartReview';
 
 export interface RouterFallbackConfig {
   default?: string[];
@@ -213,7 +226,24 @@ export interface RouterFallbackConfig {
   think?: string[];
   longContext?: string[];
   webSearch?: string[];
+  smart?: string[];
+  smartIntent?: string[];
+  smartPlan?: string[];
+  smartImplement?: string[];
+  smartVerify?: string[];
+  smartFix?: string[];
+  smartReview?: string[];
 }
+
+const smartStageScenarioMap = {
+  intent: 'smartIntent',
+  plan: 'smartPlan',
+  implement: 'smartImplement',
+  verify: 'smartVerify',
+  fix: 'smartFix',
+  review: 'smartReview',
+  done: 'smart',
+} as const;
 
 export const router = async (req: any, _res: any, context: RouterContext) => {
   const { configService, event } = context;
@@ -267,6 +297,7 @@ export const router = async (req: any, _res: any, context: RouterContext) => {
     }
 
     let model;
+    let routedBySmartRouter = false;
     const customRouterPath = configService.get("CUSTOM_ROUTER_PATH");
     if (customRouterPath) {
       try {
@@ -280,10 +311,20 @@ export const router = async (req: any, _res: any, context: RouterContext) => {
       }
     }
     if (!model) {
+      const smartResult = await routeSmartRequest(req, tokenCount, configService);
+      if (smartResult) {
+        model = smartResult.model;
+        req.scenarioType = smartStageScenarioMap[smartResult.stage] || 'smart';
+        req.smartStage = smartResult.stage;
+        req.smartRisk = smartResult.risk;
+        routedBySmartRouter = true;
+      }
+    }
+    if (!model) {
       const result = await getUseModel(req, tokenCount, configService, lastMessageUsage);
       model = result.model;
       req.scenarioType = result.scenarioType;
-    } else {
+    } else if (!routedBySmartRouter) {
       // Custom router doesn't provide scenario type, default to 'default'
       req.scenarioType = 'default';
     }

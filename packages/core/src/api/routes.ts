@@ -115,16 +115,30 @@ async function handleFallback(
   const scenarioType = (req as any).scenarioType || 'default';
   const fallbackConfig = fastify.configService.get<any>('fallback');
 
-  if (!fallbackConfig || !fallbackConfig[scenarioType]) {
+  if (!fallbackConfig) {
     return null;
   }
 
-  const fallbackList = fallbackConfig[scenarioType] as string[];
+  const fallbackKey = getFallbackKey(scenarioType, fallbackConfig);
+  if (!fallbackKey) {
+    return null;
+  }
+
+  const fallbackList = fallbackConfig[fallbackKey] as string[];
   if (!Array.isArray(fallbackList) || fallbackList.length === 0) {
     return null;
   }
 
-  req.log.warn(`Request failed for ${(req as any).scenarioType}, trying ${fallbackList.length} fallback models`);
+  req.log.warn(
+    {
+      scenarioType,
+      fallbackKey,
+      smartStage: (req as any).smartStage,
+      smartRisk: (req as any).smartRisk,
+      fallbackCount: fallbackList.length,
+    },
+    `Request failed for ${scenarioType}, trying ${fallbackList.length} fallback models`
+  );
 
   // Try each fallback model in sequence
   for (const fallbackModel of fallbackList) {
@@ -189,8 +203,27 @@ async function handleFallback(
     }
   }
 
-  req.log.error(`All fallback models failed for yichu ${scenarioType}`);
+  req.log.error(`All fallback models failed for ${scenarioType}`);
   return null;
+}
+
+function getFallbackKey(
+  scenarioType: string,
+  fallbackConfig: Record<string, unknown>
+): string | undefined {
+  if (Array.isArray(fallbackConfig[scenarioType])) {
+    return scenarioType;
+  }
+
+  if (scenarioType.startsWith('smart') && Array.isArray(fallbackConfig.smart)) {
+    return 'smart';
+  }
+
+  if (Array.isArray(fallbackConfig.default)) {
+    return 'default';
+  }
+
+  return undefined;
 }
 
 /**

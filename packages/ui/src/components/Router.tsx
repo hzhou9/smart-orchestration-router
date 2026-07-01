@@ -45,10 +45,87 @@ export function Router() {
     setConfig({ ...config, forceUseImageAgent: value });
   };
 
+  const smartRouterConfig = config.SmartRouter || {
+    enabled: false,
+    defaultPolicy: "balanced",
+    policies: {}
+  };
+  const smartPolicyName = smartRouterConfig.defaultPolicy || "balanced";
+  const smartPolicy = smartRouterConfig.policies?.[smartPolicyName] || {};
+  const smartModels = smartPolicy.models || {};
+
+  const handleSmartRouterEnabledChange = (value: boolean) => {
+    const currentSmartRouter = config.SmartRouter || {};
+    const policyName = currentSmartRouter.defaultPolicy || "balanced";
+    const policies = currentSmartRouter.policies || {};
+    setConfig({
+      ...config,
+      Router: {
+        ...(config.Router || {}),
+        default: value ? `smart-coding-${policyName}` : (config.Router?.default || "")
+      },
+      SmartRouter: {
+        ...currentSmartRouter,
+        enabled: value,
+        defaultPolicy: policyName,
+        policies: {
+          ...policies,
+          [policyName]: policies[policyName] || { models: {} }
+        }
+      }
+    });
+  };
+
+  const handleSmartPolicyNameChange = (value: string) => {
+    const policyName = value.trim() || "balanced";
+    const currentSmartRouter = config.SmartRouter || {};
+    const policies = currentSmartRouter.policies || {};
+    setConfig({
+      ...config,
+      Router: {
+        ...(config.Router || {}),
+        default: currentSmartRouter.enabled === false ? (config.Router?.default || "") : `smart-coding-${policyName}`
+      },
+      SmartRouter: {
+        ...currentSmartRouter,
+        defaultPolicy: policyName,
+        policies: {
+          ...policies,
+          [policyName]: policies[policyName] || { models: {} }
+        }
+      }
+    });
+  };
+
+  const handleSmartModelChange = (tier: "premium" | "execution" | "cheap", value: string) => {
+    const currentSmartRouter = config.SmartRouter || {};
+    const policyName = currentSmartRouter.defaultPolicy || "balanced";
+    const policies = currentSmartRouter.policies || {};
+    const currentPolicy = policies[policyName] || {};
+    setConfig({
+      ...config,
+      SmartRouter: {
+        ...currentSmartRouter,
+        enabled: currentSmartRouter.enabled ?? true,
+        defaultPolicy: policyName,
+        policies: {
+          ...policies,
+          [policyName]: {
+            ...currentPolicy,
+            models: {
+              ...(currentPolicy.models || {}),
+              [tier]: value
+            }
+          }
+        }
+      }
+    });
+  };
+
   // Handle case where config.Providers might be null or undefined
   const providers = Array.isArray(config.Providers) ? config.Providers : [];
   
-  const modelOptions = providers.flatMap((provider) => {
+  const realModelOptions = providers.flatMap((provider) => {
     // Handle case where individual provider might be null or undefined
     if (!provider) return [];
     
@@ -63,6 +140,12 @@ export function Router() {
       label: `${providerName}, ${model || "Unknown Model"}`,
     }));
   });
+  const modelOptions = [
+    { value: "smart-coding-balanced", label: "smart-coding-balanced" },
+    { value: "smart-coding-cheap", label: "smart-coding-cheap" },
+    { value: "smart-coding-premium", label: "smart-coding-premium" },
+    ...realModelOptions
+  ];
 
   return (
     <Card className="flex h-full flex-col rounded-lg border shadow-sm">
@@ -80,6 +163,66 @@ export function Router() {
             searchPlaceholder={t("router.searchModel")}
             emptyPlaceholder={t("router.noModelFound")}
           />
+        </div>
+        <div className="space-y-3 border-t pt-4">
+          <div className="flex items-center gap-4">
+            <div className="w-48">
+              <Label htmlFor="smartRouterEnabled">Smart Routing</Label>
+              <select
+                id="smartRouterEnabled"
+                value={smartRouterConfig.enabled ? "true" : "false"}
+                onChange={(e) => handleSmartRouterEnabledChange(e.target.value === "true")}
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              >
+                <option value="false">{t("common.no")}</option>
+                <option value="true">{t("common.yes")}</option>
+              </select>
+            </div>
+            <div className="flex-1">
+              <Label htmlFor="smartPolicy">Policy</Label>
+              <Input
+                id="smartPolicy"
+                value={smartPolicyName}
+                onChange={(e) => handleSmartPolicyNameChange(e.target.value)}
+                placeholder="balanced"
+              />
+            </div>
+          </div>
+          <div className="grid gap-3 md:grid-cols-3">
+            <div className="space-y-2">
+              <Label>Premium</Label>
+              <Combobox
+                options={realModelOptions}
+                value={smartModels.premium || ""}
+                onChange={(value) => handleSmartModelChange("premium", value)}
+                placeholder={t("router.selectModel")}
+                searchPlaceholder={t("router.searchModel")}
+                emptyPlaceholder={t("router.noModelFound")}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Execution</Label>
+              <Combobox
+                options={realModelOptions}
+                value={smartModels.execution || ""}
+                onChange={(value) => handleSmartModelChange("execution", value)}
+                placeholder={t("router.selectModel")}
+                searchPlaceholder={t("router.searchModel")}
+                emptyPlaceholder={t("router.noModelFound")}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Cheap</Label>
+              <Combobox
+                options={realModelOptions}
+                value={smartModels.cheap || ""}
+                onChange={(value) => handleSmartModelChange("cheap", value)}
+                placeholder={t("router.selectModel")}
+                searchPlaceholder={t("router.searchModel")}
+                emptyPlaceholder={t("router.noModelFound")}
+              />
+            </div>
+          </div>
         </div>
         <div className="space-y-2">
           <Label>{t("router.background")}</Label>

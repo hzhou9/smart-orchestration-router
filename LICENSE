@@ -1,6 +1,15 @@
 MIT License
 
+This project is based on Claude Code Router:
+https://github.com/musistudio/claude-code-router
+
+Original Claude Code Router copyright:
 Copyright (c) 2025 musistudio
+
+Smart Router modifications add server-side orchestration for coding-agent
+model routing, including session-aware task analysis, risk detection,
+policy-based model selection, retry escalation, observability, and UI/CLI
+configuration. These modifications are distributed under the same MIT License.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

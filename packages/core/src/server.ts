@@ -33,6 +33,7 @@ import { TransformerService } from "./services/transformer";
 import { TokenizerService } from "./services/tokenizer";
 import { router, calculateTokenCount, searchProjectBySession } from "./utils/router";
 import { sessionUsageCache } from "./utils/cache";
+import { smartRoutingDecisionHistory } from "./smart-routing";
 
 // Extend FastifyRequest to include custom properties
 declare module "fastify" {
@@ -40,6 +41,8 @@ declare module "fastify" {
     provider?: string;
     model?: string;
     scenarioType?: string;
+    smartStage?: string;
+    smartRisk?: string;
   }
   interface FastifyInstance {
     _server?: Server;
@@ -72,6 +75,7 @@ class Server {
   providerService!: ProviderService;
   transformerService: TransformerService;
   tokenizerService: TokenizerService;
+  smartRoutingDecisionHistory = smartRoutingDecisionHistory;
 
   constructor(options: ServerOptions = {}) {
     const { initialConfig, ...fastifyOptions } = options;
@@ -274,3 +278,4 @@ export { TransformerService } from "./services/transformer";
 export { TokenizerService } from "./services/tokenizer";
 export { pluginManager, tokenSpeedPlugin, getTokenSpeedStats, getGlobalTokenSpeedStats, CCRPlugin, CCRPluginOptions, PluginMetadata } from "./plugins";
 export { SSEParserTransform, SSESerializerTransform, rewriteStream } from "./utils/sse";
+export { smartRoutingDecisionHistory } from "./smart-routing";
