@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { routeSmartRequest } from "../src/smart-routing";
 import { router } from "../src/utils/router";
+import { auditLogger } from "../src/services/audit-logger";
 
 const SMART_CONFIG = {
   Router: {
@@ -176,6 +180,56 @@ async function run() {
   );
   assert.equal(smartFallbackScenario.scenarioType, "smartFix", "smart fix should expose smartFix fallback scenario");
   assert.equal(smartFallbackScenario.smartStage, "fix", "smart stage should be attached to request");
+
+  const auditDir = await mkdtemp(join(tmpdir(), "smart-routing-audit-"));
+  const auditPath = join(auditDir, "audit.jsonl");
+  const auditReq: any = req("Audit this request.", {
+    model: "smart-coding-balanced",
+    sessionId: `audit-${suffix}`,
+  });
+  auditReq.body.max_tokens = 300;
+  auditReq.auditOriginalBody = JSON.parse(JSON.stringify(auditReq.body));
+  auditReq.auditSelectedModel = "openai,gpt-4.1-mini";
+  auditReq.tokenCount = 42;
+  auditReq.headers.authorization = "Bearer secret-token";
+  await auditLogger.log(
+    {
+      enabled: true,
+      path: auditPath,
+      includeHeaders: true,
+    },
+    {
+      req: auditReq,
+      provider: { name: "openai" },
+      requestBody: {
+        model: "gpt-4.1-mini",
+        max_tokens: 300,
+        messages: auditReq.body.messages,
+      },
+      responseBody: {
+        id: "chatcmpl-test",
+        usage: {
+          input_tokens: 42,
+          output_tokens: 7,
+          total_tokens: 49,
+        },
+        choices: [{ message: { role: "assistant", content: "hello" } }],
+      },
+    }
+  );
+  const auditLines = (await readFile(auditPath, "utf8")).trim().split("\n");
+  assert.equal(auditLines.length, 1, "audit logger should write one JSON line");
+  const auditRecord = JSON.parse(auditLines[0]);
+  assert.equal(auditRecord.routing.selectedModel, "openai,gpt-4.1-mini");
+  assert.equal(auditRecord.input.original.max_tokens, 300);
+  assert.equal(auditRecord.input.providerRequest.max_tokens, 300);
+  assert.equal(auditRecord.metrics.inputTokens, 42);
+  assert.equal(auditRecord.metrics.outputTokens, 7);
+  assert.equal(auditRecord.metrics.totalTokens, 49);
+  assert.equal(auditRecord.response.usage.input_tokens, 42);
+  assert.equal(auditRecord.response.choices[0].message.content, "hello");
+  assert.equal(auditRecord.user.headers.authorization, "[REDACTED]");
+  await rm(auditDir, { recursive: true, force: true });
 
   console.log("smart-routing tests passed");
 }

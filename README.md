@@ -79,6 +79,7 @@ The `config.json` file has several key sections:
 - **`Providers`**: Used to configure different model providers.
 - **`Router`**: Used to set up routing rules. `default` specifies the default model, which will be used for all requests if no other route is configured.
 - **`SmartRouter`**: Used to configure server-side smart routing policies and model tiers.
+- **`AuditLog`**: Optional JSONL audit log for user/session properties, input parameters, selected model, and LLM response.
 - **`API_TIMEOUT_MS`**: Specifies the timeout for API calls in milliseconds.
 
 #### Environment Variable Interpolation
@@ -556,6 +557,49 @@ Fallback remains compatible with CCR's existing fallback mechanism. Smart routin
   }
 }
 ```
+
+#### Audit Log
+
+The audit log records one JSON line per `/v1/messages` request when enabled. It is intended for debugging, product analytics, compliance review, and future orchestration-model training datasets.
+
+Enable it in `config.json`:
+
+```json
+{
+  "AuditLog": {
+    "enabled": true,
+    "path": "~/.claude-code-router/logs/audit-%DATE%.jsonl",
+    "includeHeaders": false,
+    "includeResponse": true,
+    "maxBodyChars": 200000,
+    "rotate": {
+      "maxSizeMB": 256,
+      "maxFiles": 30
+    },
+    "sampling": {
+      "rate": 1.0
+    }
+  }
+}
+```
+
+Each record includes:
+
+- Stable audit metadata, including `schemaVersion`, `eventId`, timestamp, request ID, method, URL, IP, and user agent.
+- Request metadata, such as request ID, method, URL, IP, user agent, query, and params.
+- Session information from `metadata.user_id`, `x-session-id`, and `x-ccr-session-id`.
+- Original input parameters from the client request.
+- Provider request after routing and transformation.
+- The selected `provider,model`, scenario type, fallback flag, and SmartRouter policy/stage/risk/reason/escalation metadata.
+- SmartRouter training features, including candidate tier models, confidence, signals, risk reasons, attempt count, same-error count, selected tier, and selected target.
+- Metrics such as input tokens, output tokens, total tokens, provider latency, and total request latency when available.
+- Outcome fields such as provider status, error code, stream flag, and whether the response body was captured.
+- The LLM response for non-stream requests.
+- Stream metadata for streaming requests. Streaming response bodies are not buffered into the audit log.
+
+The logger writes JSONL through a long-lived append stream, rotates files by date and size, and can sample traffic. This is suitable as a raw event log for millions of records. For tens of millions of records, treat these JSONL files as ingestion input and periodically upload or import them into object storage, ClickHouse, BigQuery, DuckDB, or another analytical store.
+
+Sensitive header/property names such as `authorization`, `api_key`, `x-api-key`, `cookie`, `token`, `secret`, and `password` are redacted automatically. Prompt and response content are still logged when audit logging is enabled, so use this feature only where storing conversation data is acceptable. For model training, run a separate ETL step that filters, redacts, labels, and converts these raw audit events into a training dataset.
 
 #### Custom Router
 

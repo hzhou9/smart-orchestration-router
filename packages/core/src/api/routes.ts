@@ -12,6 +12,7 @@ import { ConfigService } from "@/services/config";
 import { ProviderService } from "@/services/provider";
 import { TransformerService } from "@/services/transformer";
 import { Transformer } from "@/types/transformer";
+import { auditLogger } from "@/services/audit-logger";
 
 // Extend FastifyInstance to include custom services
 declare module "fastify" {
@@ -37,6 +38,7 @@ async function handleTransformerEndpoint(
   fastify: FastifyInstance,
   transformer: any
 ) {
+  const requestStartedAt = Date.now();
   const body = req.body as any;
   const providerName = req.provider!;
   const provider = fastify.providerService.getProvider(providerName);
@@ -63,6 +65,7 @@ async function handleTransformerEndpoint(
     );
 
     // Send request to LLM provider
+    const providerStartedAt = Date.now();
     const response = await sendRequestToProvider(
       requestBody,
       config,
@@ -74,6 +77,7 @@ async function handleTransformerEndpoint(
         req,
       }
     );
+    const providerLatencyMs = Date.now() - providerStartedAt;
 
     // Process response transformer chain
     const finalResponse = await processResponseTransformers(
@@ -88,8 +92,27 @@ async function handleTransformerEndpoint(
     );
 
     // Format and return response
-    return formatResponse(finalResponse, reply, body);
+    return formatResponse(finalResponse, reply, body, {
+      req,
+      fastify,
+      provider,
+      requestBody,
+      metrics: {
+        providerLatencyMs,
+        totalLatencyMs: Date.now() - requestStartedAt,
+      },
+    });
   } catch (error: any) {
+    await auditLogger.log(fastify.configService.get<any>("AuditLog"), {
+      req,
+      provider,
+      requestBody: (req as any).body,
+      metrics: {
+        totalLatencyMs: Date.now() - requestStartedAt,
+      },
+      error,
+    });
+
     // Handle fallback if error occurs
     if (error.code === 'provider_response_error') {
       const fallbackResult = await handleFallback(req, reply, fastify, transformer, error);
@@ -112,6 +135,7 @@ async function handleFallback(
   transformer: any,
   error: any
 ): Promise<any> {
+  const fallbackStartedAt = Date.now();
   const scenarioType = (req as any).scenarioType || 'default';
   const fallbackConfig = fastify.configService.get<any>('fallback');
 
@@ -173,6 +197,7 @@ async function handleFallback(
       );
 
       // Send request to LLM provider
+      const providerStartedAt = Date.now();
       const response = await sendRequestToProvider(
         requestBody,
         config,
@@ -182,6 +207,7 @@ async function handleFallback(
         transformer,
         { req: newReq }
       );
+      const providerLatencyMs = Date.now() - providerStartedAt;
 
       // Process response transformer chain
       const finalResponse = await processResponseTransformers(
@@ -196,7 +222,17 @@ async function handleFallback(
       req.log.info(`Fallback model ${fallbackModel} succeeded`);
 
       // Format and return response
-      return formatResponse(finalResponse, reply, newBody);
+      return formatResponse(finalResponse, reply, newBody, {
+        req: newReq,
+        fastify,
+        provider,
+        requestBody,
+        fallback: true,
+        metrics: {
+          providerLatencyMs,
+          totalLatencyMs: Date.now() - fallbackStartedAt,
+        },
+      });
     } catch (fallbackError: any) {
       req.log.warn(`Fallback model ${fallbackModel} failed: ${fallbackError.message}`);
       continue;
@@ -476,7 +512,19 @@ async function processResponseTransformers(
  * Format and return response
  * Handle HTTP status codes, format streaming and regular responses
  */
-function formatResponse(response: any, reply: FastifyReply, body: any) {
+async function formatResponse(
+  response: any,
+  reply: FastifyReply,
+  body: any,
+  auditContext?: {
+    req: any;
+    fastify: FastifyInstance;
+    provider: any;
+    requestBody: any;
+    metrics?: Record<string, any>;
+    fallback?: boolean;
+  }
+) {
   // Set HTTP status code
   if (!response.ok) {
     reply.code(response.status);
@@ -485,13 +533,43 @@ function formatResponse(response: any, reply: FastifyReply, body: any) {
   // Handle streaming response
   const isStream = body.stream === true;
   if (isStream) {
+    if (auditContext) {
+      await auditLogger.log(auditContext.fastify.configService.get<any>("AuditLog"), {
+        req: auditContext.req,
+        provider: auditContext.provider,
+        requestBody: auditContext.requestBody,
+        responseMeta: {
+          stream: true,
+          status: response.status,
+          bodyCaptured: false,
+        },
+        metrics: auditContext.metrics,
+        fallback: auditContext.fallback,
+      });
+    }
     reply.header("Content-Type", "text/event-stream");
     reply.header("Cache-Control", "no-cache");
     reply.header("Connection", "keep-alive");
     return reply.send(response.body);
   } else {
     // Handle regular JSON response
-    return response.json();
+    const responseBody = await response.json();
+    if (auditContext) {
+      await auditLogger.log(auditContext.fastify.configService.get<any>("AuditLog"), {
+        req: auditContext.req,
+        provider: auditContext.provider,
+        requestBody: auditContext.requestBody,
+        responseBody,
+        responseMeta: {
+          stream: false,
+          status: response.status,
+          bodyCaptured: true,
+        },
+        metrics: auditContext.metrics,
+        fallback: auditContext.fallback,
+      });
+    }
+    return responseBody;
   }
 }
 

@@ -295,6 +295,7 @@ export const router = async (req: any, _res: any, context: RouterContext) => {
         tools as Tool[]
       );
     }
+    req.tokenCount = tokenCount;
 
     let model;
     let routedBySmartRouter = false;
@@ -317,6 +318,17 @@ export const router = async (req: any, _res: any, context: RouterContext) => {
         req.scenarioType = smartStageScenarioMap[smartResult.stage] || 'smart';
         req.smartStage = smartResult.stage;
         req.smartRisk = smartResult.risk;
+        req.smartReason = smartResult.reason;
+        req.smartEscalation = smartResult.escalation;
+        req.smartPolicyName = smartResult.policyName;
+        req.smartConfidence = smartResult.confidence;
+        req.smartSignals = smartResult.signals;
+        req.smartRiskReasons = smartResult.riskReasons;
+        req.smartAttemptCount = smartResult.attemptCount;
+        req.smartSameErrorCount = smartResult.sameErrorCount;
+        req.smartTier = smartResult.tier;
+        req.smartTarget = smartResult.target;
+        req.smartCandidateModels = smartResult.candidateModels;
         routedBySmartRouter = true;
       }
     }
@@ -328,10 +340,14 @@ export const router = async (req: any, _res: any, context: RouterContext) => {
       // Custom router doesn't provide scenario type, default to 'default'
       req.scenarioType = 'default';
     }
+    req.auditSelectedModel = model;
+    req.selectedModelFull = model;
     req.body.model = model;
   } catch (error: any) {
     req.log.error(`Error in router middleware: ${error.message}`);
     const Router = configService.get("Router");
+    req.auditSelectedModel = Router?.default;
+    req.selectedModelFull = Router?.default;
     req.body.model = Router?.default;
     req.scenarioType = 'default';
   }

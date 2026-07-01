@@ -43,6 +43,21 @@ declare module "fastify" {
     scenarioType?: string;
     smartStage?: string;
     smartRisk?: string;
+    smartReason?: string;
+    smartEscalation?: boolean;
+    smartPolicyName?: string;
+    smartConfidence?: number;
+    smartSignals?: string[];
+    smartRiskReasons?: string[];
+    smartAttemptCount?: number;
+    smartSameErrorCount?: number;
+    smartTier?: string;
+    smartTarget?: string;
+    smartCandidateModels?: Record<string, string>;
+    auditOriginalBody?: any;
+    auditSelectedModel?: string;
+    selectedModelFull?: string;
+    tokenCount?: number;
   }
   interface FastifyInstance {
     _server?: Server;
@@ -207,6 +222,7 @@ class Server {
         const url = new URL(`http://127.0.0.1${req.url}`);
         if (url.pathname.endsWith("/v1/messages") && req.body) {
           const body = req.body as any;
+          (req as any).auditOriginalBody = cloneForAudit(body);
           req.log.info({ data: body, type: "request body" });
           if (!body.stream) {
             body.stream = false;
@@ -279,3 +295,11 @@ export { TokenizerService } from "./services/tokenizer";
 export { pluginManager, tokenSpeedPlugin, getTokenSpeedStats, getGlobalTokenSpeedStats, CCRPlugin, CCRPluginOptions, PluginMetadata } from "./plugins";
 export { SSEParserTransform, SSESerializerTransform, rewriteStream } from "./utils/sse";
 export { smartRoutingDecisionHistory } from "./smart-routing";
+
+function cloneForAudit(value: any): any {
+  try {
+    return JSON.parse(JSON.stringify(value));
+  } catch {
+    return value;
+  }
+}

@@ -143,6 +143,15 @@ export async function routeSmartRequest(
     signals: analysis.signals,
     escalation: decision.escalation,
     session: updatedSession,
+    policyName,
+    confidence: analysis.confidence,
+    riskReasons: risk.reasons,
+    requestedModel,
+    tier: decision.tier,
+    target: decision.target,
+    candidateModels: config.policies?.[policyName]?.models || {},
+    attemptCount: updatedSession.attemptCount,
+    sameErrorCount: updatedSession.sameErrorCount,
   };
 }
 

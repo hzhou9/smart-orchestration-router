@@ -92,6 +92,15 @@ export interface SmartRouteResult {
   signals: string[];
   escalation: boolean;
   session: SmartSessionState;
+  policyName: string;
+  confidence: number;
+  riskReasons: string[];
+  requestedModel: string;
+  tier: SmartModelTier;
+  target: SmartPolicyTarget;
+  candidateModels: Partial<Record<SmartModelTier, string>>;
+  attemptCount: number;
+  sameErrorCount: number;
 }
 
 export interface SmartRoutingDecisionRecord {
