@@ -42,6 +42,8 @@ declare module "fastify" {
     model?: string;
     scenarioType?: string;
     smartStage?: string;
+    smartAnalyzer?: string;
+    smartClassifier?: any;
     smartRisk?: string;
     smartReason?: string;
     smartEscalation?: boolean;

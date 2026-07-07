@@ -3,6 +3,8 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { routeSmartRequest } from "../src/smart-routing";
+import { listSmartTaskAnalyzers } from "../src/smart-routing/analyzer-registry";
+import { analyzeTask } from "../src/smart-routing/task-analyzer";
 import { router } from "../src/utils/router";
 import { auditLogger } from "../src/services/audit-logger";
 
@@ -124,11 +126,78 @@ async function run() {
     "openai,gpt-4.1",
     "implementation requests should route to execution"
   );
+  assert.equal(
+    (await smartRoute("Implement the router setting in the config panel.", `impl-analyzer-${suffix}`)).analyzer,
+    "rules",
+    "default smart analyzer should be rules"
+  );
+  assert.deepEqual(
+    listSmartTaskAnalyzers(),
+    ["hybrid", "rules"],
+    "smart analyzer registry should include rules and hybrid analyzers"
+  );
+
+  const hybridFallback = await routeSmartRequest(
+    req("The function should raise Exception on failure. Write self-contained code.", {
+      sessionId: `hybrid-fallback-${suffix}`,
+    }),
+    100,
+    configService({
+      ...SMART_CONFIG,
+      SmartRouter: {
+        ...SMART_CONFIG.SmartRouter,
+        analyzer: {
+          type: "hybrid",
+          fallbackOnError: true,
+        },
+      },
+    })
+  );
+  assert.equal(hybridFallback?.analyzer, "hybrid:fallback", "hybrid should fall back to rules without classifier model");
 
   assert.equal(
     (await smartRoute("Run tests, lint, and build to verify the change.", `verify-${suffix}`)).model,
     "openai,gpt-4.1-mini",
-    "verify requests should route to cheap"
+    "verify run-result requests should route to cheap"
+  );
+
+  assert.equal(
+    (await smartRoute("Generate pytest tests for a CSV row validator.", `test-gen-${suffix}`)).model,
+    "openai,gpt-4.1",
+    "test generation requests should route to execution"
+  );
+
+  assert.equal(
+    (await smartRoute("Add a React hook that debounces a changing value.", `hook-${suffix}`)).model,
+    "openai,gpt-4.1",
+    "implementation prompts with hook/route keywords should route to execution"
+  );
+
+  const ambiguousImplementation = analyzeTask(
+    req(
+      "The function should raise Exception on failure. You should write self-contained code starting with:\n```python\nimport subprocess\ndef task_func():\n```",
+      { sessionId: `ambiguous-${suffix}` }
+    ),
+    {
+      sessionId: `ambiguous-${suffix}`,
+      stage: "intent",
+      risk: "low",
+      attemptCount: 0,
+      sameErrorCount: 0,
+      lastSignals: [],
+      riskReasons: [],
+      modelsUsed: [],
+      stageCounts: {},
+      turnCount: 0,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    }
+  );
+  assert.equal(ambiguousImplementation.ambiguous, true, "conflicting implementation/fix prompt should be ambiguous");
+  assert.equal(
+    ambiguousImplementation.evidence?.hasImplementationScaffold,
+    true,
+    "implementation scaffold should be exposed as evidence"
   );
 
   const highRisk = await smartRoute(
@@ -138,6 +207,20 @@ async function run() {
   assert.equal(highRisk.model, "gemini,gemini-3.5-flash", "high-risk work should route to premium");
   assert.equal(highRisk.risk, "high", "high-risk work should be classified as high");
   assert.equal(highRisk.escalation, true, "high-risk work should be marked as escalation");
+
+  const repoPatch = await smartRoute(
+    [
+      "Resolve this repository issue. Provide a patch-oriented answer.",
+      "If exact file edits are not possible from the prompt alone, explain the likely files/functions to inspect and the concrete change needed.",
+      "Repository: expressjs/express",
+      "Pull request / instance number: 5555",
+      "Issue: res.redirect fails when passed a URL instance.",
+    ].join("\n"),
+    `repo-patch-${suffix}`
+  );
+  assert.equal(repoPatch.risk, "high", "repo patch-generation work should be high risk");
+  assert.equal(repoPatch.model, "gemini,gemini-3.5-flash", "repo patch-generation work should route to premium");
+  assert.equal(repoPatch.escalation, true, "repo patch-generation work should be marked as escalation");
 
   const retrySession = `retry-${suffix}`;
   await smartRoute("Fix the failing test error: TypeError: Cannot read properties of undefined.", retrySession);

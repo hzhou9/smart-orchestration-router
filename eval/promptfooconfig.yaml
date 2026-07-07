@@ -1,0 +1,43 @@
+description: Smart Routing vs Baseline Eval
+
+# Milestone 1 skeleton.
+# Fill the environment variables in eval/.env.example before running.
+#
+# Note: The pairwise judge and aggregation flow will be finalized in later
+# milestones. This config is intentionally minimal so provider wiring can be
+# validated early.
+
+providers:
+  - id: openai:chat:${BASELINE_MODEL}
+    label: baseline
+    config:
+      apiBaseUrl: ${BASELINE_API_BASE_URL}
+      apiKey: ${BASELINE_API_KEY}
+      temperature: 0
+
+  - id: openai:chat:${SMART_ROUTING_MODEL}
+    label: smart-routing
+    config:
+      apiBaseUrl: ${SMART_ROUTING_API_BASE_URL}
+      apiKey: ${SMART_ROUTING_API_KEY}
+      temperature: 0
+      headers:
+        x-session-id: eval_promptfoo_placeholder_smart
+
+prompts:
+  - "{{prompt}}"
+
+# Milestone 2 will add eval/datasets/coding_cases.jsonl.
+tests:
+  - file://datasets/coding_cases.jsonl
+
+defaultTest:
+  options:
+    provider:
+      text:
+        id: openai:chat:${JUDGE_MODEL}
+        config:
+          apiBaseUrl: ${JUDGE_API_BASE_URL}
+          apiKey: ${JUDGE_API_KEY}
+          temperature: 0
+

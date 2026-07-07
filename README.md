@@ -484,6 +484,9 @@ Example:
   "SmartRouter": {
     "enabled": true,
     "defaultPolicy": "balanced",
+    "analyzer": {
+      "type": "rules"
+    },
     "policies": {
       "balanced": {
         "models": {
@@ -501,9 +504,28 @@ The built-in policy behavior is:
 
 - `intent`, `plan`, and `review` route to the `premium` model.
 - `implement` routes to the `execution` model.
+- `test_generation` routes to the `execution` model.
 - `verify` and first-pass `fix` route to the `cheap` model.
 - High-risk work, such as auth, security, payment, database migration, infrastructure, or production changes, escalates to `premium`.
 - Repeated retries or the same recurring error escalate from cheaper models to stronger models.
+
+The default analyzer is deterministic rules. For ambiguous requests, such as benchmark prompts that mention expected exceptions while asking for implementation, you can enable the hybrid analyzer and use a small classifier model that is separate from the execution model:
+
+```json
+{
+  "SmartRouter": {
+    "analyzer": {
+      "type": "hybrid",
+      "classifierModel": "gemini,gemini-3.1-flash-lite",
+      "onlyWhenAmbiguous": true,
+      "minRuleConfidence": 0.75,
+      "maxPromptChars": 8000,
+      "timeoutMs": 3000,
+      "fallbackOnError": true
+    }
+  }
+}
+```
 
 Policies can override stage mapping, risk mapping, and escalation thresholds:
 
@@ -520,6 +542,7 @@ Policies can override stage mapping, risk mapping, and escalation thresholds:
         "stages": {
           "plan": "premium",
           "implement": "execution",
+          "test_generation": "execution",
           "verify": "cheap",
           "fix": "cheap",
           "review": "premium"

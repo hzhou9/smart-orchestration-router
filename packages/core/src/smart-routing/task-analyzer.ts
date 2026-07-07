@@ -1,5 +1,11 @@
 import { createHash } from "crypto";
-import { SmartSessionState, SmartStage, TaskAnalysis } from "./types";
+import {
+  SmartSessionState,
+  SmartStage,
+  SmartTaskAnalyzer,
+  TaskAnalysisEvidence,
+  TaskAnalysis,
+} from "./types";
 
 type StageScores = Record<SmartStage, number>;
 
@@ -15,6 +21,7 @@ const STAGES: SmartStage[] = [
   "intent",
   "plan",
   "implement",
+  "test_generation",
   "verify",
   "fix",
   "review",
@@ -25,6 +32,7 @@ const STAGE_PRIORITY: SmartStage[] = [
   "fix",
   "review",
   "plan",
+  "test_generation",
   "implement",
   "verify",
   "intent",
@@ -60,6 +68,14 @@ const PROMPT_PATTERNS: Array<{
     ],
   },
   {
+    stage: "test_generation",
+    signal: "test_generation_prompt",
+    patterns: [
+      /\b(write|add|create|generate)\b.*\b(test|tests|pytest|unit tests|integration tests)\b/i,
+      /\b(test|tests|pytest|unit tests|integration tests)\b.*\b(for|cover)\b/i,
+    ],
+  },
+  {
     stage: "verify",
     signal: "verify_prompt",
     patterns: [
@@ -90,10 +106,11 @@ const PROMPT_PATTERNS: Array<{
       /\bimplement\b/i,
       /\bmodify\b/i,
       /\bedit\b/i,
-      /\bcreate\b.*\b(file|component|module|endpoint|api)\b/i,
-      /\bwrite\b.*\b(code|function|test|component|module)\b/i,
+      /\bcreate\b.*\b(file|component|module|endpoint|api|schema|hook|route|table|tables|test|tests)\b/i,
+      /\bgenerate\b.*\b(test|tests|pytest|unit tests|integration tests)\b/i,
+      /\bwrite\b.*\b(code|function|test|tests|component|module|endpoint|api|schema|sql|query|queries)\b/i,
       /\brefactor\b/i,
-      /\badd\b.*\b(feature|function|component|test|endpoint)\b/i,
+      /\badd\b.*\b(feature|function|component|test|tests|endpoint|hook|route|api)\b/i,
     ],
   },
   {
@@ -135,29 +152,52 @@ export function analyzeTask(req: any, session: SmartSessionState): TaskAnalysis 
 
   const stage = selectStage(scores);
   const score = scores[stage];
+  const scoreSummary = summarizeScores(scores, stage);
+  const evidence = collectEvidence(requestSignals, unique(signals));
 
   if (score <= 0) {
     signals.push("default_intent");
     const errorHash = detectErrorHash(requestSignals.toolResultText || requestSignals.fullText);
+    const finalSignals = unique(signals);
     return {
       stage: "intent",
       confidence: 0.5,
-      signals: unique(signals),
+      signals: finalSignals,
       errorHash,
       failureDetected: Boolean(errorHash),
+      analyzer: "rules",
+      scores,
+      scoreMargin: scoreSummary.scoreMargin,
+      runnerUpStage: scoreSummary.runnerUpStage,
+      ambiguous: true,
+      evidence: collectEvidence(requestSignals, finalSignals),
     };
   }
 
   const errorHash = detectErrorHash(requestSignals.toolResultText || requestSignals.fullText);
   const finalSignals = unique(signals);
+  const confidence = scoreToConfidence(score, scoreSummary.scoreMargin, evidence);
   return {
     stage,
-    confidence: scoreToConfidence(score),
+    confidence,
     signals: finalSignals,
     errorHash,
     failureDetected: Boolean(errorHash) || finalSignals.some(isFailureSignal),
+    analyzer: "rules",
+    scores,
+    scoreMargin: scoreSummary.scoreMargin,
+    runnerUpStage: scoreSummary.runnerUpStage,
+    ambiguous: isAmbiguousAnalysis(stage, confidence, scoreSummary.scoreMargin, evidence),
+    evidence,
   };
 }
+
+export const rulesTaskAnalyzer: SmartTaskAnalyzer = {
+  name: "rules",
+  analyze({ req, session }) {
+    return analyzeTask(req, session);
+  },
+};
 
 export function collectRequestText(req: any): string {
   return collectRequestSignals(req).fullText;
@@ -177,9 +217,11 @@ function scorePromptText(
     }
   }
 
-  if (/\bwrite\b.*\btest\b/i.test(text) || /\badd\b.*\btest\b/i.test(text)) {
-    addScore(scores, signals, "implement", weight + 1, "test_generation_prompt");
-    scores.verify = Math.max(0, scores.verify - 1);
+  if (
+    /\b(write|add|create|generate)\b.*\b(test|tests|pytest|unit tests|integration tests)\b/i.test(text)
+  ) {
+    addScore(scores, signals, "test_generation", weight + 2, "test_generation_prompt");
+    scores.verify = Math.max(0, scores.verify - 2);
   }
 
   if (/\bfix(e[sd])?\b/i.test(text) && /\b(error|failed|failing|failure|exception)\b/i.test(text)) {
@@ -416,8 +458,76 @@ function selectStage(scores: StageScores): SmartStage {
   return selected;
 }
 
-function scoreToConfidence(score: number): number {
-  return Math.min(0.95, 0.45 + score * 0.08);
+function summarizeScores(
+  scores: StageScores,
+  selectedStage: SmartStage
+): { runnerUpStage: SmartStage; scoreMargin: number } {
+  const sorted = [...STAGES].sort((a, b) => scores[b] - scores[a]);
+  const runnerUpStage = sorted.find((stage) => stage !== selectedStage) || "intent";
+  return {
+    runnerUpStage,
+    scoreMargin: scores[selectedStage] - scores[runnerUpStage],
+  };
+}
+
+function scoreToConfidence(
+  score: number,
+  scoreMargin: number,
+  evidence: TaskAnalysisEvidence
+): number {
+  let confidence = 0.45 + score * 0.06 + scoreMargin * 0.08;
+
+  if (scoreMargin <= 1) confidence -= 0.2;
+  if (evidence.hasConflictingSignals) confidence -= 0.15;
+  if (evidence.hasImplementationScaffold) confidence += 0.1;
+  if (evidence.hasRealFailureEvidence) confidence += 0.08;
+
+  return Math.max(0.35, Math.min(0.95, confidence));
+}
+
+function collectEvidence(
+  requestSignals: RequestSignals,
+  signals: string[]
+): TaskAnalysisEvidence {
+  const hasRealFailureEvidence = signals.some((signal) =>
+    ["error_tool_result", "previous_verify_failed"].includes(signal)
+  );
+  const hasPromptFailureWords = signals.some((signal) =>
+    ["fix_prompt", "explicit_fix_error_prompt"].includes(signal)
+  );
+  const hasImplementationScaffold =
+    /\bwrite\s+self-contained\s+code\b/i.test(requestSignals.fullText) ||
+    /\bstarting\s+with\b/i.test(requestSignals.fullText) ||
+    /```[\s\S]{0,1200}\bdef\s+\w+\s*\(/i.test(requestSignals.fullText) ||
+    /```[\s\S]{0,1200}\bfunction\s+\w+\s*\(/i.test(requestSignals.fullText);
+  const hasConflictingSignals =
+    signals.some((signal) => signal.includes("implementation")) &&
+    signals.some((signal) =>
+      ["fix_prompt", "explicit_fix_error_prompt", "error_tool_result"].includes(signal)
+    );
+
+  return {
+    hasRealFailureEvidence,
+    hasPromptFailureWords,
+    hasImplementationScaffold,
+    hasConflictingSignals,
+    promptLength: requestSignals.fullText.length,
+    toolResultLength: requestSignals.toolResultText.length,
+  };
+}
+
+function isAmbiguousAnalysis(
+  stage: SmartStage,
+  confidence: number,
+  scoreMargin: number,
+  evidence: TaskAnalysisEvidence
+): boolean {
+  if (confidence < 0.75) return true;
+  if (scoreMargin <= 1) return true;
+  if (evidence.hasConflictingSignals) return true;
+  if (evidence.promptLength && evidence.promptLength > 4000) return true;
+  if (stage === "fix" && !evidence.hasRealFailureEvidence) return true;
+  return false;
 }
 
 function unique<T>(items: T[]): T[] {

@@ -114,6 +114,8 @@ export class AuditLogger {
         providerModel: event.requestBody?.model || req?.model,
         scenarioType: req?.scenarioType,
         smartStage: req?.smartStage,
+        smartAnalyzer: req?.smartAnalyzer,
+        smartClassifier: req?.smartClassifier,
         smartRisk: req?.smartRisk,
         smartReason: req?.smartReason,
         smartEscalation: req?.smartEscalation,

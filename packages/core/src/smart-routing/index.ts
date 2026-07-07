@@ -1,5 +1,6 @@
 import { ConfigService } from "../services/config";
-import { collectRequestText, analyzeTask } from "./task-analyzer";
+import { collectRequestText } from "./task-analyzer";
+import { analyzeSmartTask } from "./analyzer-registry";
 import { detectRisk } from "./risk-detector";
 import { selectSmartRoute, resolvePolicyName } from "./policy-engine";
 import { smartSessionStore } from "./session-store";
@@ -27,7 +28,10 @@ export async function routeSmartRequest(
     return undefined;
   }
 
-  const config = configService.get<SmartRouterConfig>("SmartRouter") || {};
+  const config = {
+    ...(configService.get<SmartRouterConfig>("SmartRouter") || {}),
+    providers: configService.get<any[]>("providers") || [],
+  } as SmartRouterConfig;
   if (config.enabled === false) {
     return undefined;
   }
@@ -35,7 +39,7 @@ export async function routeSmartRequest(
   const policyName = resolvePolicyName(requestedModel, config.defaultPolicy);
   const sessionId = getSmartSessionId(req);
   const session = smartSessionStore.get(sessionId);
-  const analysis = analyzeTask(req, session);
+  const analysis = await analyzeSmartTask(req, session, config);
   const risk = detectRisk(collectRequestText(req));
   const turnSession = smartSessionStore.previewTurn(sessionId, {
     stage: analysis.stage,
@@ -91,6 +95,7 @@ export async function routeSmartRequest(
     tokenCount,
     previousStage: updatedSession.previousStage,
     stage: analysis.stage,
+    analyzer: analysis.analyzer,
     confidence: analysis.confidence,
     failureDetected: analysis.failureDetected,
     risk: risk.risk,
@@ -131,6 +136,7 @@ export async function routeSmartRequest(
       reason: decision.reason,
       escalation: decision.escalation,
       signals: analysis.signals,
+      analyzer: analysis.analyzer,
     },
     "Smart routing decision"
   );
@@ -138,6 +144,8 @@ export async function routeSmartRequest(
   return {
     model: decision.route,
     stage: analysis.stage,
+    analyzer: analysis.analyzer,
+    classifier: analysis.classifier,
     risk: risk.risk,
     reason: decision.reason,
     signals: analysis.signals,

@@ -2,6 +2,7 @@ export type SmartStage =
   | "intent"
   | "plan"
   | "implement"
+  | "test_generation"
   | "verify"
   | "fix"
   | "review"
@@ -39,6 +40,32 @@ export interface TaskAnalysis {
   signals: string[];
   errorHash?: string;
   failureDetected: boolean;
+  analyzer?: string;
+  scores?: Partial<Record<SmartStage, number>>;
+  scoreMargin?: number;
+  runnerUpStage?: SmartStage;
+  ambiguous?: boolean;
+  evidence?: TaskAnalysisEvidence;
+  classifier?: TaskClassifierResult;
+}
+
+export interface TaskAnalysisEvidence {
+  hasRealFailureEvidence?: boolean;
+  hasPromptFailureWords?: boolean;
+  hasImplementationScaffold?: boolean;
+  hasConflictingSignals?: boolean;
+  promptLength?: number;
+  toolResultLength?: number;
+}
+
+export interface TaskClassifierResult {
+  model?: string;
+  stage?: SmartStage;
+  confidence?: number;
+  signals?: string[];
+  reason?: string;
+  error?: string;
+  raw?: string;
 }
 
 export interface RiskAnalysis {
@@ -49,7 +76,27 @@ export interface RiskAnalysis {
 export interface SmartRouterConfig {
   enabled?: boolean;
   defaultPolicy?: string;
+  analyzer?: SmartAnalyzerConfig;
   policies?: Record<string, SmartPolicyConfig>;
+}
+
+export interface SmartAnalyzerConfig {
+  type?: string;
+  fallbackType?: string;
+  minConfidence?: number;
+  onlyWhenAmbiguous?: boolean;
+  [key: string]: any;
+}
+
+export interface SmartTaskAnalyzerInput {
+  req: any;
+  session: SmartSessionState;
+  config: SmartRouterConfig;
+}
+
+export interface SmartTaskAnalyzer {
+  name: string;
+  analyze(input: SmartTaskAnalyzerInput): TaskAnalysis | Promise<TaskAnalysis>;
 }
 
 export interface SmartPolicyConfig {
@@ -87,6 +134,8 @@ export interface SmartPolicyDecision {
 export interface SmartRouteResult {
   model: string;
   stage: SmartStage;
+  analyzer?: string;
+  classifier?: TaskClassifierResult;
   risk: SmartRisk;
   reason: string;
   signals: string[];
@@ -114,6 +163,7 @@ export interface SmartRoutingDecisionRecord {
   target: SmartPolicyTarget;
   tier: SmartModelTier;
   stage: SmartStage;
+  analyzer?: string;
   previousStage?: SmartStage;
   confidence: number;
   failureDetected: boolean;

@@ -11,6 +11,18 @@ const RISK_RULES: RiskRule[] = [
   {
     risk: "high",
     score: 5,
+    reason: "repo_context_patch_generation",
+    patterns: [
+      /\bresolve\s+this\s+repository\s+issue\b/i,
+      /\bpatch-oriented\s+answer\b/i,
+      /\bRepository:\s+[\w.-]+\/[\w.-]+/i,
+      /\bPull request\s*\/\s*instance number\b/i,
+      /\blikely files\/functions to inspect\b/i,
+    ],
+  },
+  {
+    risk: "high",
+    score: 5,
     reason: "auth_security_surface",
     patterns: [
       /\bauth(entication|orization)?\b/i,

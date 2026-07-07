@@ -216,6 +216,7 @@ export type RouterScenarioType =
   | 'smartIntent'
   | 'smartPlan'
   | 'smartImplement'
+  | 'smartTestGeneration'
   | 'smartVerify'
   | 'smartFix'
   | 'smartReview';
@@ -230,6 +231,7 @@ export interface RouterFallbackConfig {
   smartIntent?: string[];
   smartPlan?: string[];
   smartImplement?: string[];
+  smartTestGeneration?: string[];
   smartVerify?: string[];
   smartFix?: string[];
   smartReview?: string[];
@@ -239,6 +241,7 @@ const smartStageScenarioMap = {
   intent: 'smartIntent',
   plan: 'smartPlan',
   implement: 'smartImplement',
+  test_generation: 'smartTestGeneration',
   verify: 'smartVerify',
   fix: 'smartFix',
   review: 'smartReview',
@@ -317,6 +320,8 @@ export const router = async (req: any, _res: any, context: RouterContext) => {
         model = smartResult.model;
         req.scenarioType = smartStageScenarioMap[smartResult.stage] || 'smart';
         req.smartStage = smartResult.stage;
+        req.smartAnalyzer = smartResult.analyzer;
+        req.smartClassifier = smartResult.classifier;
         req.smartRisk = smartResult.risk;
         req.smartReason = smartResult.reason;
         req.smartEscalation = smartResult.escalation;
