@@ -97,7 +97,10 @@ export function Router() {
     });
   };
 
-  const handleSmartModelChange = (tier: "premium" | "execution" | "cheap", value: string) => {
+  const handleSmartModelChange = (
+    tier: "premium" | "task" | "vision" | "conversation",
+    value: string
+  ) => {
     const currentSmartRouter = config.SmartRouter || {};
     const policyName = currentSmartRouter.defaultPolicy || "balanced";
     const policies = currentSmartRouter.policies || {};
@@ -188,7 +191,7 @@ export function Router() {
               />
             </div>
           </div>
-          <div className="grid gap-3 md:grid-cols-3">
+          <div className="grid gap-3 md:grid-cols-4">
             <div className="space-y-2">
               <Label>Premium</Label>
               <Combobox
@@ -201,22 +204,33 @@ export function Router() {
               />
             </div>
             <div className="space-y-2">
-              <Label>Execution</Label>
+              <Label>Task</Label>
               <Combobox
                 options={realModelOptions}
-                value={smartModels.execution || ""}
-                onChange={(value) => handleSmartModelChange("execution", value)}
+                value={smartModels.task || smartModels.execution || ""}
+                onChange={(value) => handleSmartModelChange("task", value)}
                 placeholder={t("router.selectModel")}
                 searchPlaceholder={t("router.searchModel")}
                 emptyPlaceholder={t("router.noModelFound")}
               />
             </div>
             <div className="space-y-2">
-              <Label>Cheap</Label>
+              <Label>Vision</Label>
               <Combobox
                 options={realModelOptions}
-                value={smartModels.cheap || ""}
-                onChange={(value) => handleSmartModelChange("cheap", value)}
+                value={smartModels.vision || ""}
+                onChange={(value) => handleSmartModelChange("vision", value)}
+                placeholder={t("router.selectModel")}
+                searchPlaceholder={t("router.searchModel")}
+                emptyPlaceholder={t("router.noModelFound")}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label>Conversation</Label>
+              <Combobox
+                options={realModelOptions}
+                value={smartModels.conversation || smartModels.cheap || ""}
+                onChange={(value) => handleSmartModelChange("conversation", value)}
                 placeholder={t("router.selectModel")}
                 searchPlaceholder={t("router.searchModel")}
                 emptyPlaceholder={t("router.noModelFound")}

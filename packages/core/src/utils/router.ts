@@ -229,22 +229,26 @@ export interface RouterFallbackConfig {
   webSearch?: string[];
   smart?: string[];
   smartIntent?: string[];
+  smartExplain?: string[];
   smartPlan?: string[];
   smartImplement?: string[];
   smartTestGeneration?: string[];
   smartVerify?: string[];
   smartFix?: string[];
   smartReview?: string[];
+  smartVision?: string[];
 }
 
 const smartStageScenarioMap = {
   intent: 'smartIntent',
+  explain: 'smartExplain',
   plan: 'smartPlan',
   implement: 'smartImplement',
   test_generation: 'smartTestGeneration',
   verify: 'smartVerify',
   fix: 'smartFix',
   review: 'smartReview',
+  vision: 'smartVision',
   done: 'smart',
 } as const;
 

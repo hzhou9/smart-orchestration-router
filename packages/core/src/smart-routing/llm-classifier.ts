@@ -24,12 +24,14 @@ interface ProviderTarget {
 
 const ALLOWED_STAGES: SmartStage[] = [
   "intent",
+  "explain",
   "plan",
   "implement",
   "test_generation",
   "verify",
   "fix",
   "review",
+  "vision",
   "done",
 ];
 
@@ -51,6 +53,8 @@ export async function classifyTaskWithLlm(
     "You classify coding assistant requests for a server-side model router.",
     "Return only compact JSON. Do not answer the user request.",
     `Allowed stages: ${ALLOWED_STAGES.join(", ")}.`,
+    "Choose vision when the request includes images/screenshots/mockups/Figma/visual UI inspection or asks to implement/fix from visual input.",
+    "Choose explain for low-risk explanation, summarization, clarification, or casual Q&A.",
     "Choose test_generation only when the user asks to write/create/generate tests.",
     "Choose verify only when the user asks to run/check/validate existing work.",
     "Choose fix only when there is a real failure, stack trace, failing command, or explicit bug-fix request.",

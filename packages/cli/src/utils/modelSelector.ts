@@ -39,6 +39,9 @@ interface RouterConfig {
 interface SmartRouterPolicy {
   models?: {
     premium?: string;
+    task?: string;
+    vision?: string;
+    conversation?: string;
     execution?: string;
     cheap?: string;
   };
@@ -171,8 +174,9 @@ function displayCurrentConfig(config: Config): void {
     console.log(`  ${DIM}- default: ${config.Router.default || 'Not configured'}${RESET}`);
     if (policy?.models) {
       console.log(`  ${DIM}- premium: ${policy.models.premium || 'Not configured'}${RESET}`);
-      console.log(`  ${DIM}- execution: ${policy.models.execution || 'Not configured'}${RESET}`);
-      console.log(`  ${DIM}- cheap: ${policy.models.cheap || 'Not configured'}${RESET}`);
+      console.log(`  ${DIM}- task: ${policy.models.task || policy.models.execution || 'Not configured'}${RESET}`);
+      console.log(`  ${DIM}- vision: ${policy.models.vision || 'Not configured'}${RESET}`);
+      console.log(`  ${DIM}- conversation: ${policy.models.conversation || policy.models.cheap || 'Not configured'}${RESET}`);
     }
     console.log("");
   }
@@ -194,8 +198,9 @@ async function selectModelType() {
       { name: 'Image Model', value: 'image' },
       { name: 'Smart Routing Default', value: 'smartDefault' },
       { name: 'Smart Premium Model', value: 'smartPremium' },
-      { name: 'Smart Execution Model', value: 'smartExecution' },
-      { name: 'Smart Cheap Model', value: 'smartCheap' },
+      { name: 'Smart Task Model', value: 'smartTask' },
+      { name: 'Smart Vision Model', value: 'smartVision' },
+      { name: 'Smart Conversation Model', value: 'smartConversation' },
       { name: `${BOLDGREEN}+ Add New Model${RESET}`, value: 'addModel' }
     ]
   });
@@ -246,10 +251,13 @@ async function configureSmartDefault(config: Config): Promise<void> {
   config.Router.default = `smart-coding-${policyName}`;
 }
 
-function smartTierFromAction(action: string): 'premium' | 'execution' | 'cheap' | null {
+function smartTierFromAction(action: string): 'premium' | 'task' | 'vision' | 'conversation' | null {
   if (action === 'smartPremium') return 'premium';
-  if (action === 'smartExecution') return 'execution';
-  if (action === 'smartCheap') return 'cheap';
+  if (action === 'smartExecution') return 'task';
+  if (action === 'smartTask') return 'task';
+  if (action === 'smartVision') return 'vision';
+  if (action === 'smartCheap') return 'conversation';
+  if (action === 'smartConversation') return 'conversation';
   return null;
 }
 

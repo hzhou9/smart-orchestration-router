@@ -1,4 +1,5 @@
 import {
+  SmartModelTarget,
   SmartModelTier,
   SmartPolicyConfig,
   SmartPolicyDecision,
@@ -9,30 +10,41 @@ import {
 } from "./types";
 import { applyEscalation } from "./escalation-engine";
 
-const SMART_MODEL_TIERS: SmartModelTier[] = ["cheap", "execution", "premium"];
+const SMART_MODEL_TIERS: SmartModelTarget[] = [
+  "conversation",
+  "task",
+  "vision",
+  "premium",
+  "cheap",
+  "execution",
+];
 
 const DEFAULT_STAGE_TARGETS: Record<SmartStage, SmartPolicyTarget> = {
-  intent: "premium",
+  intent: "conversation",
+  explain: "conversation",
   plan: "premium",
-  implement: "execution",
-  test_generation: "execution",
-  verify: "cheap",
-  fix: "cheap",
+  implement: "task",
+  test_generation: "task",
+  verify: "conversation",
+  fix: "task",
   review: "premium",
-  done: "cheap",
+  vision: "vision",
+  done: "conversation",
 };
 
 const BUILT_IN_POLICIES: Record<string, SmartPolicyConfig> = {
   cheap: {
     stages: {
-      intent: "execution",
-      plan: "execution",
-      implement: "cheap",
-      test_generation: "execution",
-      verify: "cheap",
-      fix: "cheap",
+      intent: "conversation",
+      explain: "conversation",
+      plan: "task",
+      implement: "conversation",
+      test_generation: "task",
+      verify: "conversation",
+      fix: "conversation",
       review: "premium",
-      done: "cheap",
+      vision: "vision",
+      done: "conversation",
     },
   },
   balanced: {
@@ -41,13 +53,15 @@ const BUILT_IN_POLICIES: Record<string, SmartPolicyConfig> = {
   premium: {
     stages: {
       intent: "premium",
+      explain: "task",
       plan: "premium",
       implement: "premium",
       test_generation: "premium",
-      verify: "execution",
+      verify: "task",
       fix: "premium",
       review: "premium",
-      done: "execution",
+      vision: "vision",
+      done: "task",
     },
   },
 };
@@ -58,6 +72,12 @@ export function selectSmartRoute(input: SmartPolicyInput): SmartPolicyDecision |
   let target = getStageTarget(policy, input.analysis.stage);
   let reason = `stage ${input.analysis.stage} mapped to ${formatTarget(target)}`;
   let escalated = false;
+
+  const longContextTarget = getLongContextTarget(policy, target, input.tokenCount);
+  if (longContextTarget) {
+    target = longContextTarget;
+    reason = `long context routed to ${formatTarget(target)}`;
+  }
 
   const escalationDecision = applyEscalation({
     baseTarget: target,
@@ -159,8 +179,9 @@ function resolveTarget(
   }
 
   if (isModelTier(target)) {
-    const route = policy.models?.[target];
-    return route ? { route, tier: target } : undefined;
+    const resolvedTarget = resolveTargetAlias(target, policy);
+    const route = getModelForTarget(resolvedTarget, policy);
+    return route ? { route, tier: resolvedTarget } : undefined;
   }
 
   return undefined;
@@ -171,8 +192,9 @@ function inferTierForDirectRoute(
   policy: SmartPolicyConfig
 ): SmartModelTier {
   for (const tier of SMART_MODEL_TIERS) {
-    if (policy.models?.[tier] === route) {
-      return tier;
+    const resolvedTarget = resolveTargetAlias(tier, policy);
+    if (getModelForTarget(resolvedTarget, policy) === route) {
+      return resolvedTarget;
     }
   }
   return "premium";
@@ -183,7 +205,14 @@ function isPolicyTarget(value: any): value is SmartPolicyTarget {
 }
 
 function isModelTier(value: SmartPolicyTarget): value is SmartModelTier {
-  return value === "cheap" || value === "execution" || value === "premium";
+  return (
+    value === "premium" ||
+    value === "task" ||
+    value === "vision" ||
+    value === "conversation" ||
+    value === "execution" ||
+    value === "cheap"
+  );
 }
 
 function isModelRoute(value: SmartPolicyTarget): boolean {
@@ -192,4 +221,53 @@ function isModelRoute(value: SmartPolicyTarget): boolean {
 
 function formatTarget(target: SmartPolicyTarget): string {
   return target;
+}
+
+function resolveTargetAlias(
+  target: SmartModelTarget,
+  policy: SmartPolicyConfig
+): SmartModelTarget {
+  if (target === "execution" && policy.models?.task) return "task";
+  if (target === "cheap" && policy.models?.conversation) return "conversation";
+  if (target === "task" && !policy.models?.task && policy.models?.execution) {
+    return "execution";
+  }
+  if (
+    target === "conversation" &&
+    !policy.models?.conversation &&
+    policy.models?.cheap
+  ) {
+    return "cheap";
+  }
+  return target;
+}
+
+function getModelForTarget(
+  target: SmartModelTarget,
+  policy: SmartPolicyConfig
+): string | undefined {
+  if (target === "task") {
+    return policy.models?.task || policy.models?.execution;
+  }
+  if (target === "conversation") {
+    return policy.models?.conversation || policy.models?.cheap;
+  }
+  if (target === "execution") {
+    return policy.models?.execution || policy.models?.task;
+  }
+  if (target === "cheap") {
+    return policy.models?.cheap || policy.models?.conversation;
+  }
+  return policy.models?.[target];
+}
+
+function getLongContextTarget(
+  policy: SmartPolicyConfig,
+  target: SmartPolicyTarget,
+  tokenCount: number
+): SmartPolicyTarget | undefined {
+  const threshold = policy.longContextThreshold ?? 32000;
+  if (tokenCount < threshold) return undefined;
+  if (target !== "conversation" && target !== "cheap") return undefined;
+  return policy.longContextTo || "task";
 }

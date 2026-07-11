@@ -24,6 +24,14 @@ export function applyEscalation(input: EscalationInput): EscalationDecision | un
   const sameErrorThreshold = escalation.sameErrorThreshold ?? 2;
 
   if (input.risk === "high") {
+    if (input.baseTarget === "vision" && input.policy.premiumSupportsVision !== true) {
+      return {
+        target: "vision",
+        reason: "high-risk vision request kept on vision target because premium vision is not configured",
+        escalated: false,
+      };
+    }
+
     const target =
       escalation.highRiskTo ||
       input.policy.risk?.high ||
@@ -68,8 +76,13 @@ function escalateTarget(
     }
   }
 
-  if (target === "cheap") return "execution";
+  if (target === "conversation") return "task";
+  if (target === "cheap") return "task";
+  if (target === "task") return "premium";
   if (target === "execution") return "premium";
+  if (target === "vision") {
+    return policy.premiumSupportsVision === true ? "premium" : "vision";
+  }
   return "premium";
 }
 

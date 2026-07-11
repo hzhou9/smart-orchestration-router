@@ -19,8 +19,9 @@ const SMART_CONFIG = {
       balanced: {
         models: {
           premium: "gemini,gemini-3.5-flash",
-          execution: "openai,gpt-4.1",
-          cheap: "openai,gpt-4.1-mini",
+          task: "openai,gpt-4.1",
+          vision: "gemini,gemini-3.5-flash",
+          conversation: "openai,gpt-4.1-mini",
         },
       },
     },
@@ -65,6 +66,27 @@ function req(text: string, options: { model?: string; sessionId?: string } = {})
     headers: options.sessionId ? { "x-session-id": options.sessionId } : {},
     log,
   };
+}
+
+function imageReq(text: string, sessionId: string) {
+  const request: any = req("", { sessionId });
+  request.body.messages = [
+    {
+      role: "user",
+      content: [
+        { type: "text", text },
+        {
+          type: "image",
+          source: {
+            type: "base64",
+            media_type: "image/png",
+            data: "iVBORw0KGgo=",
+          },
+        },
+      ],
+    },
+  ];
+  return request;
 }
 
 async function smartRoute(text: string, sessionId: string) {
@@ -124,7 +146,7 @@ async function run() {
   assert.equal(
     (await smartRoute("Implement the router setting in the config panel.", `impl-${suffix}`)).model,
     "openai,gpt-4.1",
-    "implementation requests should route to execution"
+    "implementation requests should route to task"
   );
   assert.equal(
     (await smartRoute("Implement the router setting in the config panel.", `impl-analyzer-${suffix}`)).analyzer,
@@ -158,19 +180,89 @@ async function run() {
   assert.equal(
     (await smartRoute("Run tests, lint, and build to verify the change.", `verify-${suffix}`)).model,
     "openai,gpt-4.1-mini",
-    "verify run-result requests should route to cheap"
+    "verify run-result requests should route to conversation"
   );
 
   assert.equal(
     (await smartRoute("Generate pytest tests for a CSV row validator.", `test-gen-${suffix}`)).model,
     "openai,gpt-4.1",
-    "test generation requests should route to execution"
+    "test generation requests should route to task"
   );
 
   assert.equal(
     (await smartRoute("Add a React hook that debounces a changing value.", `hook-${suffix}`)).model,
     "openai,gpt-4.1",
-    "implementation prompts with hook/route keywords should route to execution"
+    "implementation prompts with hook/route keywords should route to task"
+  );
+
+  const explainRoute = await smartRoute(
+    "Explain how debounce works in React.",
+    `explain-${suffix}`
+  );
+  assert.equal(explainRoute.stage, "explain", "explanation prompts should use explain stage");
+  assert.equal(
+    explainRoute.model,
+    "openai,gpt-4.1-mini",
+    "explanation prompts should route to conversation"
+  );
+
+  const visionRoute = await smartRoute(
+    "Use this screenshot to fix the visual layout overlap in the UI.",
+    `vision-${suffix}`
+  );
+  assert.equal(visionRoute.stage, "vision", "visual prompts should use vision stage");
+  assert.equal(
+    visionRoute.model,
+    "gemini,gemini-3.5-flash",
+    "visual prompts should route to vision"
+  );
+
+  const imageRoute = await routeSmartRequest(
+    imageReq("Fix this UI from the attached screenshot.", `image-${suffix}`),
+    100,
+    configService(SMART_CONFIG)
+  );
+  assert.equal(imageRoute?.stage, "vision", "image content should force vision stage");
+  assert.equal(
+    imageRoute?.model,
+    "gemini,gemini-3.5-flash",
+    "image content should route to vision model"
+  );
+
+  const legacyConfig = {
+    ...SMART_CONFIG,
+    SmartRouter: {
+      ...SMART_CONFIG.SmartRouter,
+      policies: {
+        balanced: {
+          models: {
+            premium: "gemini,gemini-3.5-flash",
+            execution: "openai,gpt-4.1",
+            cheap: "openai,gpt-4.1-mini",
+          },
+        },
+      },
+    },
+  };
+  const legacyTask = await routeSmartRequest(
+    req("Implement a small helper.", { sessionId: `legacy-task-${suffix}` }),
+    100,
+    configService(legacyConfig)
+  );
+  assert.equal(
+    legacyTask?.model,
+    "openai,gpt-4.1",
+    "legacy execution model should satisfy task target"
+  );
+  const legacyConversation = await routeSmartRequest(
+    req("Explain this helper.", { sessionId: `legacy-conversation-${suffix}` }),
+    100,
+    configService(legacyConfig)
+  );
+  assert.equal(
+    legacyConversation?.model,
+    "openai,gpt-4.1-mini",
+    "legacy cheap model should satisfy conversation target"
   );
 
   const ambiguousImplementation = analyzeTask(

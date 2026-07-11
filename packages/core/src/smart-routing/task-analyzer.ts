@@ -15,26 +15,31 @@ interface RequestSignals {
   toolUseText: string;
   toolResultText: string;
   toolNames: string[];
+  hasImageInput: boolean;
 }
 
 const STAGES: SmartStage[] = [
   "intent",
+  "explain",
   "plan",
   "implement",
   "test_generation",
   "verify",
   "fix",
   "review",
+  "vision",
   "done",
 ];
 
 const STAGE_PRIORITY: SmartStage[] = [
+  "vision",
   "fix",
   "review",
   "plan",
   "test_generation",
   "implement",
   "verify",
+  "explain",
   "intent",
   "done",
 ];
@@ -44,6 +49,15 @@ const PROMPT_PATTERNS: Array<{
   signal: string;
   patterns: RegExp[];
 }> = [
+  {
+    stage: "vision",
+    signal: "visual_prompt",
+    patterns: [
+      /\b(image|screenshot|screen shot|mockup|figma|wireframe|visual|ui screenshot|picture|photo|diagram)\b/i,
+      /\b(match|compare|inspect|fix|implement)\b.*\b(screenshot|mockup|figma|visual|image|ui)\b/i,
+      /\b(button|layout|text|canvas|screen)\b.*\b(overlap|misaligned|cropped|blank|visual)\b/i,
+    ],
+  },
   {
     stage: "review",
     signal: "review_prompt",
@@ -114,8 +128,8 @@ const PROMPT_PATTERNS: Array<{
     ],
   },
   {
-    stage: "intent",
-    signal: "intent_prompt",
+    stage: "explain",
+    signal: "explain_prompt",
     patterns: [
       /\bhelp me understand\b/i,
       /\bexplain\b/i,
@@ -139,6 +153,10 @@ export function analyzeTask(req: any, session: SmartSessionState): TaskAnalysis 
   const requestSignals = collectRequestSignals(req);
   const scores = createScores();
   const signals: string[] = [];
+
+  if (requestSignals.hasImageInput) {
+    addScore(scores, signals, "vision", 10, "image_input");
+  }
 
   if (req.body?.thinking) {
     addScore(scores, signals, "plan", 6, "thinking_request");
@@ -304,6 +322,7 @@ function collectRequestSignals(req: any): RequestSignals {
   const toolUseParts: string[] = [];
   const toolResultParts: string[] = [];
   const toolNames: string[] = [];
+  let hasImageInput = false;
 
   appendValue(fullParts, req.body?.system);
   appendValue(fullParts, req.body?.tools);
@@ -316,6 +335,9 @@ function collectRequestSignals(req: any): RequestSignals {
       toolUseParts,
       toolResultParts,
       toolNames,
+      markImageInput: () => {
+        hasImageInput = true;
+      },
     });
     const messageText = messageParts.join("\n");
     if (messageText) fullParts.push(messageText);
@@ -330,6 +352,7 @@ function collectRequestSignals(req: any): RequestSignals {
     toolUseText: toolUseParts.join("\n").slice(-40000),
     toolResultText: toolResultParts.join("\n").slice(-40000),
     toolNames: unique(toolNames),
+    hasImageInput,
   };
 }
 
@@ -340,6 +363,7 @@ function appendMessageContent(
     toolUseParts: string[];
     toolResultParts: string[];
     toolNames: string[];
+    markImageInput: () => void;
   }
 ): void {
   if (!value) return;
@@ -352,6 +376,12 @@ function appendMessageContent(
     return;
   }
   if (typeof value !== "object") return;
+
+  if (isImageContent(value)) {
+    parts.push("[image_input]");
+    toolSignals.markImageInput();
+    return;
+  }
 
   if (value.type === "tool_use") {
     if (typeof value.name === "string") {
@@ -378,6 +408,19 @@ function appendMessageContent(
   }
 
   appendValue(parts, value);
+}
+
+function isImageContent(value: any): boolean {
+  const type = String(value?.type || "").toLowerCase();
+  if (["image", "image_url", "input_image"].includes(type)) return true;
+  if (type === "source" && String(value?.media_type || "").startsWith("image/")) {
+    return true;
+  }
+  if (value?.source && String(value.source?.media_type || "").startsWith("image/")) {
+    return true;
+  }
+  if (value?.image_url || value?.image) return true;
+  return false;
 }
 
 function appendValue(parts: string[], value: any): void {
@@ -505,12 +548,15 @@ function collectEvidence(
     signals.some((signal) =>
       ["fix_prompt", "explicit_fix_error_prompt", "error_tool_result"].includes(signal)
     );
+  const hasVisualUiPrompt = signals.includes("visual_prompt");
 
   return {
     hasRealFailureEvidence,
     hasPromptFailureWords,
     hasImplementationScaffold,
     hasConflictingSignals,
+    hasImageInput: requestSignals.hasImageInput,
+    hasVisualUiPrompt,
     promptLength: requestSignals.fullText.length,
     toolResultLength: requestSignals.toolResultText.length,
   };

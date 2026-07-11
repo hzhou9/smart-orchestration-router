@@ -96,6 +96,7 @@ Optional arguments:
 --judge-max-tokens 1200
 --judge-fail-fast-consecutive 3
 --judge-fail-fast-total 5
+--judge-max-retries 2
 ```
 
 `--category` can be repeated or comma-separated:
@@ -122,11 +123,12 @@ eval/outputs/runs/<run_id>/summary.md
 
 Provider errors are recorded as structured results instead of crashing the run. If either baseline or candidate fails before quality judging, the judge row is marked `skipped_provider_error` so provider reliability stays separate from answer quality.
 
-Judge provider/request failures fail fast by default because they usually indicate a bad judge key, quota issue, model mismatch, or token-parameter problem. The default thresholds are 3 consecutive judge failures or 5 total judge failures. Tune them with:
+Judge 5xx provider errors are retried by default because they are often transient provider-side failures. Fatal judge provider/request failures still fail fast because they usually indicate a bad judge key, quota issue, model mismatch, or token-parameter problem. The default thresholds are 3 consecutive fatal judge failures or 5 total fatal judge failures. Tune them with:
 
 ```bash
 export EVAL_JUDGE_FAIL_FAST_CONSECUTIVE=3
 export EVAL_JUDGE_FAIL_FAST_TOTAL=5
+export EVAL_JUDGE_MAX_RETRIES=2
 ```
 
 By default, baseline traffic uses an OpenAI-compatible path:
@@ -145,6 +147,26 @@ To verify the runner without calling external APIs:
 
 ```bash
 eval/scripts/run_eval.sh --limit 2 --dry-run true
+```
+
+## Combined Reports
+
+When a full eval is split into category or benchmark runs, combine the generated
+`summary.json` files into one report:
+
+```bash
+node eval/scripts/combine_eval_runs.mjs \
+  --combined-id alpha_full_001 \
+  --run-id eval_cat_planning_002 \
+  --run-id eval_cat_implementation_001 \
+  --run-id eval_cat_debug_001
+```
+
+The script writes:
+
+```text
+eval/outputs/combined/<combined_id>/summary.json
+eval/outputs/combined/<combined_id>/summary.md
 ```
 
 ## Dataset Validation

@@ -63,6 +63,11 @@ async function main() {
     "EVAL_JUDGE_FAIL_FAST_TOTAL",
     5
   );
+  const judgeMaxRetries = getNonNegativeIntegerSetting(
+    args.judgeMaxRetries,
+    "EVAL_JUDGE_MAX_RETRIES",
+    2
+  );
 
   if (maxCases !== undefined && (!Number.isInteger(maxCases) || maxCases <= 0)) {
     throw new Error(`--limit must be a positive integer, got: ${args.limit}`);
@@ -97,6 +102,7 @@ async function main() {
         judge_max_tokens: judgeMaxTokens,
         judge_fail_fast_consecutive: judgeFailFastConsecutive,
         judge_fail_fast_total: judgeFailFastTotal,
+        judge_max_retries: judgeMaxRetries,
         baseline: {
           api_base_url: process.env.BASELINE_API_BASE_URL || null,
           api_path: getEnv("BASELINE_API_PATH", DEFAULT_BASELINE_API_PATH),
@@ -227,6 +233,7 @@ async function main() {
             candidate,
             runId,
             sessionId: judgeSessionId,
+            maxRetries: judgeMaxRetries,
           });
 
       judgeStream.write(
@@ -241,7 +248,7 @@ async function main() {
         })}\n`
       );
 
-      if (isJudgeProviderFailure(judge)) {
+      if (isFatalJudgeFailure(judge)) {
         consecutiveJudgeFailures += 1;
         totalJudgeFailures += 1;
       } else if (judge.status === "success") {
@@ -255,8 +262,8 @@ async function main() {
       ) {
         const reason =
           consecutiveJudgeFailures >= judgeFailFastConsecutive
-            ? `${consecutiveJudgeFailures} consecutive judge provider/request failures`
-            : `${totalJudgeFailures} total judge provider/request failures`;
+            ? `${consecutiveJudgeFailures} consecutive fatal judge provider/request failures`
+            : `${totalJudgeFailures} total fatal judge provider/request failures`;
         throw new Error(
           `Stopping eval early after ${reason}. Check JUDGE_API_KEY, JUDGE_API_BASE_URL, quota, model, and JUDGE_MAX_TOKENS_PARAM. Partial outputs were written to ${runDir}.`
         );
@@ -462,6 +469,7 @@ async function callJudge({
   candidate,
   runId,
   sessionId,
+  maxRetries = 0,
 }) {
   if (baseline.status !== "success" || candidate.status !== "success") {
     return {
@@ -513,61 +521,89 @@ async function callJudge({
     };
   }
 
-  try {
-    const response = await fetch(joinUrl(baseUrl, apiPath), {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-        "x-session-id": sessionId,
-      },
-      body: JSON.stringify(body),
-    });
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    const isLastAttempt = attempt >= maxRetries;
 
-    const responseText = await response.text();
-    const latencyMs = Date.now() - startedAt;
-    const parsed = parseMaybeJson(responseText);
+    try {
+      const response = await fetch(joinUrl(baseUrl, apiPath), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey}`,
+          "x-session-id": sessionId,
+        },
+        body: JSON.stringify(body),
+      });
 
-    if (!response.ok) {
+      const responseText = await response.text();
+      const latencyMs = Date.now() - startedAt;
+      const parsed = parseMaybeJson(responseText);
+
+      if (!response.ok) {
+        if (isRetryableJudgeStatus(response.status) && !isLastAttempt) {
+          await sleep(retryDelayMs(attempt));
+          continue;
+        }
+
+        return {
+          status: "judge_provider_error",
+          session_id: sessionId,
+          model,
+          result: null,
+          error: {
+            status: response.status,
+            statusText: response.statusText,
+            body: parsed,
+            attempts: attempt + 1,
+          },
+          latency_ms: latencyMs,
+        };
+      }
+
+      const judgeText = extractResponseText(parsed);
+      const result = parseJudgeResult(judgeText);
+
       return {
-        status: "judge_provider_error",
+        status: "success",
+        session_id: sessionId,
+        model,
+        result,
+        raw_response: parsed,
+        usage: parsed?.usage,
+        latency_ms: latencyMs,
+      };
+    } catch (error) {
+      if (!isLastAttempt && isRetryableJudgeError(error)) {
+        await sleep(retryDelayMs(attempt));
+        continue;
+      }
+
+      return {
+        status: "judge_request_error",
         session_id: sessionId,
         model,
         result: null,
         error: {
-          status: response.status,
-          statusText: response.statusText,
-          body: parsed,
+          name: error?.name,
+          message: error?.message || String(error),
+          attempts: attempt + 1,
         },
-        latency_ms: latencyMs,
+        latency_ms: Date.now() - startedAt,
       };
     }
-
-    const judgeText = extractResponseText(parsed);
-    const result = parseJudgeResult(judgeText);
-
-    return {
-      status: "success",
-      session_id: sessionId,
-      model,
-      result,
-      raw_response: parsed,
-      usage: parsed?.usage,
-      latency_ms: latencyMs,
-    };
-  } catch (error) {
-    return {
-      status: "judge_request_error",
-      session_id: sessionId,
-      model,
-      result: null,
-      error: {
-        name: error?.name,
-        message: error?.message || String(error),
-      },
-      latency_ms: Date.now() - startedAt,
-    };
   }
+
+  return {
+    status: "judge_request_error",
+    session_id: sessionId,
+    model,
+    result: null,
+    error: {
+      message: "Judge request loop exited unexpectedly.",
+      attempts: maxRetries + 1,
+    },
+    latency_ms: Date.now() - startedAt,
+  };
 }
 
 function extractResponseText(payload) {
@@ -664,8 +700,32 @@ function isInvalidOutput(output) {
   return output?.status === "success" && !String(output.response || "").trim();
 }
 
-function isJudgeProviderFailure(judge) {
-  return judge?.status === "judge_provider_error" || judge?.status === "judge_request_error";
+function isFatalJudgeFailure(judge) {
+  if (judge?.status === "judge_request_error") {
+    return true;
+  }
+  if (judge?.status !== "judge_provider_error") {
+    return false;
+  }
+
+  const status = judge.error?.status;
+  return status === 400 || status === 401 || status === 403 || status === 404 || status === 429;
+}
+
+function isRetryableJudgeStatus(status) {
+  return status === 500 || status === 502 || status === 503 || status === 504;
+}
+
+function isRetryableJudgeError(error) {
+  return error?.name === "TypeError" || error?.name === "AbortError";
+}
+
+function retryDelayMs(attempt) {
+  return Math.min(1000 * 2 ** attempt, 4000);
+}
+
+function sleep(ms) {
+  return new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
 }
 
 async function readJsonl(filePath) {
@@ -743,6 +803,15 @@ function getIntegerSetting(argValue, envKey, fallback) {
   const value = Number(rawValue);
   if (!Number.isInteger(value) || value <= 0) {
     throw new Error(`${envKey} must be a positive integer, got: ${rawValue}`);
+  }
+  return value;
+}
+
+function getNonNegativeIntegerSetting(argValue, envKey, fallback) {
+  const rawValue = argValue ?? process.env[envKey] ?? String(fallback);
+  const value = Number(rawValue);
+  if (!Number.isInteger(value) || value < 0) {
+    throw new Error(`${envKey} must be a non-negative integer, got: ${rawValue}`);
   }
   return value;
 }

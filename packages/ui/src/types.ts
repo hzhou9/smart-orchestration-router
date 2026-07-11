@@ -25,6 +25,9 @@ export interface RouterConfig {
 export interface SmartRouterPolicy {
   models?: {
     premium?: string;
+    task?: string;
+    vision?: string;
+    conversation?: string;
     execution?: string;
     cheap?: string;
   };

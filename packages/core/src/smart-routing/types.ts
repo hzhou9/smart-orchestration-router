@@ -1,18 +1,28 @@
 export type SmartStage =
   | "intent"
+  | "explain"
   | "plan"
   | "implement"
   | "test_generation"
   | "verify"
   | "fix"
   | "review"
+  | "vision"
   | "done";
 
 export type SmartRisk = "low" | "medium" | "high";
 
-export type SmartModelTier = "premium" | "execution" | "cheap";
+export type SmartModelTarget =
+  | "premium"
+  | "task"
+  | "vision"
+  | "conversation"
+  | "execution"
+  | "cheap";
 
-export type SmartPolicyTarget = SmartModelTier | string;
+export type SmartModelTier = SmartModelTarget;
+
+export type SmartPolicyTarget = SmartModelTarget | string;
 
 export interface SmartSessionState {
   sessionId: string;
@@ -54,6 +64,8 @@ export interface TaskAnalysisEvidence {
   hasPromptFailureWords?: boolean;
   hasImplementationScaffold?: boolean;
   hasConflictingSignals?: boolean;
+  hasImageInput?: boolean;
+  hasVisualUiPrompt?: boolean;
   promptLength?: number;
   toolResultLength?: number;
 }
@@ -100,9 +112,12 @@ export interface SmartTaskAnalyzer {
 }
 
 export interface SmartPolicyConfig {
-  models?: Partial<Record<SmartModelTier, string>>;
+  models?: Partial<Record<SmartModelTarget, string>>;
   stages?: Partial<Record<SmartStage, SmartPolicyTarget>>;
   risk?: Partial<Record<SmartRisk, SmartPolicyTarget>>;
+  longContextThreshold?: number;
+  longContextTo?: SmartPolicyTarget;
+  premiumSupportsVision?: boolean;
   escalation?: {
     retryThreshold?: number;
     sameErrorThreshold?: number;
@@ -147,7 +162,7 @@ export interface SmartRouteResult {
   requestedModel: string;
   tier: SmartModelTier;
   target: SmartPolicyTarget;
-  candidateModels: Partial<Record<SmartModelTier, string>>;
+  candidateModels: Partial<Record<SmartModelTarget, string>>;
   attemptCount: number;
   sameErrorCount: number;
 }
