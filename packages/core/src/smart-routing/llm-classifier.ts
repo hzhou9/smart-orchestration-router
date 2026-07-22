@@ -8,7 +8,7 @@ import {
   TaskClassifierResult,
 } from "./types";
 
-interface LlmClassifierInput {
+export interface LlmClassifierInput {
   req: any;
   session: SmartSessionState;
   config: SmartRouterConfig;

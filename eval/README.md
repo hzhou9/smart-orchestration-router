@@ -149,6 +149,36 @@ To verify the runner without calling external APIs:
 eval/scripts/run_eval.sh --limit 2 --dry-run true
 ```
 
+## Classifier-Only Eval
+
+Use classifier-only eval to compare SmartRouter task classifiers without calling
+baseline, candidate, or judge models:
+
+```bash
+eval/scripts/run_classifier_eval.sh \
+  --dataset eval/datasets/coding_cases.jsonl \
+  --classifier-model gemini,gemini-3.1-flash-lite \
+  --classifier-model forai,deepseek/deepseek-v4-flash \
+  --timeout-ms 10000 \
+  --request-delay-ms 1500 \
+  --run-id classifier_matrix_001
+```
+
+`--classifier-model` can be repeated. Do not comma-separate multiple classifier
+models, because provider-qualified model names already use a comma.
+Use `--request-delay-ms` when a provider has strict RPM limits. Retryable
+classifier errors such as 429 and 5xx are retried by default; tune this with
+`--max-retries`.
+
+Outputs are written to:
+
+```text
+eval/outputs/classifier_runs/<run_id>/run_config.json
+eval/outputs/classifier_runs/<run_id>/classifier_results.jsonl
+eval/outputs/classifier_runs/<run_id>/summary.json
+eval/outputs/classifier_runs/<run_id>/summary.md
+```
+
 ## Combined Reports
 
 When a full eval is split into category or benchmark runs, combine the generated
